@@ -46,7 +46,10 @@ public class GenericEntityExtractorService {
     // Advisor dossier fields (V182), ranked last in flat table reports.
     private static final Set<String> PROMOTER_DOSSIER_FIELDS = Set.of(
             "joinedat", "assignedzone", "educationlevel", "profession",
-            "yearsofexperience", "lastcompany", "lastposition", "vehicle"
+            "yearsofexperience", "lastcompany", "lastposition", "vehicle",
+            // Self-registration lifecycle (V266) — audit trail, not a business column of the list.
+            "registrationstatus", "registrationchannel", "registrationnote", "approvedat", "approvedby",
+            "rejectedat", "rejectedby", "rejectionreason"
     );
 
     // Fallback dictionary of Spanish labels for common domain fields and columns

@@ -23,7 +23,7 @@ import java.util.UUID;
  * {@code SUCCESS}.
  *
  * <ul>
- *   <li>{@code params}: {@code {"kind": "ALLY"|"MEMBER", "name": <ally name / member full name>}}</li>
+ *   <li>{@code params}: {@code {"kind": "ALLY"|"MEMBER"|"ADVISOR", "name": <ally name / member full name>}}</li>
  *   <li>{@code actionUrl}: {@code /allies} or {@code /members} (the portal home)</li>
  *   <li>{@code dedupKey}: {@code registration-approved:<entityUuid>} — approving
  *       the same registration twice creates no second notice</li>
@@ -43,7 +43,9 @@ public class RegistrationApprovedNotification {
     /** What was approved; travels as {@code params.kind}. */
     public enum Kind {
         ALLY("/allies", "ally"),
-        MEMBER("/members", "member");
+        MEMBER("/members", "member"),
+        /** A self-registered advisor verified by an operator (V266). */
+        ADVISOR("/advisors", "advisor");
 
         private final String actionUrl;
         private final String messageSuffix;

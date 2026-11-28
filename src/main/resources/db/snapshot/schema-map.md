@@ -1,6 +1,6 @@
 # Schema map — `app`
 
-> **GENERATED — do not edit.** Final database after every migration, regenerated with `scripts/db/snapshot.sh --fresh` in the same PR as each new migration (the CI bot commits it if forgotten). Latest migration: V265. Read this instead of replaying migrations. Full DDL: [`schema.sql`](schema.sql); seeded rows: [`data.sql`](data.sql).
+> **GENERATED — do not edit.** Final database after every migration, regenerated with `scripts/db/snapshot.sh --fresh` in the same PR as each new migration (the CI bot commits it if forgotten). Latest migration: V266. Read this instead of replaying migrations. Full DDL: [`schema.sql`](schema.sql); seeded rows: [`data.sql`](data.sql).
 
 119 tables.
 
@@ -1649,6 +1649,7 @@
 - `uniq_commissions_payment_promoter_active` UNIQUE btree (payment_id, promoter_id) WHERE ((status)::text <> 'VOIDED'::text)
 
 **Triggers**
+- `trg_commissions_require_approved_promoter` BEFORE INSERT ON app.commissions FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_commissions_updated_at` BEFORE UPDATE ON app.commissions FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 **Referenced by** `promoter_hierarchy_overrides`.(source_commission_id)
@@ -1832,6 +1833,7 @@
 - `uq_cca_rule_period_promoter` UNIQUE btree (competitive_commission_rule_id, period_start, promoter_id) WHERE (is_active AND ((status)::text <> 'VOIDED'::text))
 
 **Triggers**
+- `trg_competitive_awards_require_approved_promoter` BEFORE INSERT ON app.competitive_commission_awards FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_competitive_commission_awards_updated_at` BEFORE UPDATE ON app.competitive_commission_awards FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 **Referenced by** `competitive_commission_award_settlements`.(competitive_commission_award_id)
@@ -2810,6 +2812,7 @@
 - `uniq_members_referral_code` UNIQUE btree (referral_code) WHERE (referral_code IS NOT NULL)
 
 **Triggers**
+- `trg_members_require_approved_promoter` BEFORE INSERT OR UPDATE OF promoter_id ON app.members FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_members_updated_at` BEFORE UPDATE ON app.members FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 **Referenced by** `affiliation_requests`.(member_id), `ally_patient_links`.(member_id), `beneficiaries`.(member_id), `commissions`.(member_id), `medical_record_access_log`.(member_id), `member_documents`.(member_id), `member_promoter_assignments`.(member_id), `membership_promotions`.(code_owner_member_id), `memberships`.(member_id), `promoter_member_contacts`.(member_id), `referrals`.(referred_member_id), `referrals`.(referrer_member_id), `subsidies`.(member_id)
@@ -3943,6 +3946,7 @@
 - `uq_promoter_bonus_awards_cut` UNIQUE btree (bonus_rule_id, promoter_id, window_start, cut_kind, cut_sequence)
 
 **Triggers**
+- `trg_promoter_bonus_awards_require_approved_promoter` BEFORE INSERT ON app.promoter_bonus_awards FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_promoter_bonus_awards_updated_at` BEFORE UPDATE ON app.promoter_bonus_awards FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 ## promoter_hierarchy_overrides
@@ -3994,6 +3998,7 @@
 - `idx_promoter_hierarchy_overrides_source_override` btree (source_override_id)
 
 **Triggers**
+- `trg_hierarchy_overrides_require_approved_promoter` BEFORE INSERT ON app.promoter_hierarchy_overrides FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_promoter_hierarchy_overrides_updated_at` BEFORE UPDATE ON app.promoter_hierarchy_overrides FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 **Referenced by** `promoter_hierarchy_overrides`.(source_override_id)
@@ -4253,6 +4258,14 @@
 - `last_company` character varying(150)
 - `last_position` character varying(100)
 - `vehicle` character varying(120) — Vehículo propio (texto libre: marca/modelo/año, o vacío si no tiene)
+- `registration_status` character varying(10) NOT NULL — Verificación del asesor: PENDING hasta que un operador lo verifica; solo APPROVED puede estar activo, tener QR y generar comisiones
+- `registration_channel` character varying(12) NOT NULL — Origen del asesor: ADMIN (alta desde el panel) o SELF_SERVICE (auto-registro público)
+- `registration_note` text — Nota que el asesor escribe al registrarse (texto libre para el operador)
+- `approved_at` timestamp with time zone
+- `approved_by` uuid
+- `rejected_at` timestamp with time zone
+- `rejected_by` uuid
+- `rejection_reason` text
 
 **Constraints**
 - PK PRIMARY KEY (promoters_id)
@@ -4263,7 +4276,11 @@
 - FK `promoters_user_id_fkey` FOREIGN KEY (user_id) REFERENCES users(users_id)
 - UNIQUE `promoters_referral_code_key` UNIQUE (referral_code)
 - UNIQUE `promoters_uuid_key` UNIQUE (uuid)
+- CHECK `chk_promoters_active_requires_approval` CHECK (((NOT is_active) OR ((registration_status)::text = 'APPROVED'::text)))
 - CHECK `chk_promoters_referral_code_format` CHECK (((referral_code)::text ~ '^[A-Z0-9-]{4,20}$'::text))
+- CHECK `chk_promoters_registration_channel` CHECK (((registration_channel)::text = ANY ((ARRAY['ADMIN'::character varying, 'SELF_SERVICE'::character varying])::text[])))
+- CHECK `chk_promoters_registration_status` CHECK (((registration_status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying])::text[])))
+- CHECK `chk_promoters_rejection_reason` CHECK ((((registration_status)::text <> 'REJECTED'::text) OR (rejection_reason IS NOT NULL)))
 - CHECK `chk_promoters_system_or_user` CHECK (((is_system = true) OR ((user_id IS NOT NULL) AND (person_id IS NOT NULL))))
 - CHECK `ck_promoters_education_level` CHECK (((education_level IS NULL) OR ((education_level)::text = ANY ((ARRAY['PRIMARY'::character varying, 'SECONDARY'::character varying, 'TECHNICAL'::character varying, 'UNIVERSITY'::character varying, 'POSTGRADUATE'::character varying])::text[]))))
 - CHECK `ck_promoters_years_of_experience` CHECK (((years_of_experience IS NULL) OR (years_of_experience >= 0)))
@@ -4276,6 +4293,7 @@
 - `idx_promoters_promoter_type_id` btree (promoter_type_id) WHERE (promoter_type_id IS NOT NULL)
 - `idx_promoters_rank` btree (rank_id)
 - `idx_promoters_real_leaderboard` btree (total_commission_paid DESC) WHERE ((is_active = true) AND (is_system = false))
+- `idx_promoters_registration_pending` btree (created_at DESC) WHERE ((registration_status)::text = 'PENDING'::text)
 - `idx_promoters_supervisor` btree (supervisor_id)
 - `uniq_promoters_system_row` UNIQUE btree ((true)) WHERE (is_system = true)
 - `uniq_promoters_user_id` UNIQUE btree (user_id) WHERE ((user_id IS NOT NULL) AND (is_active = true))
@@ -5321,6 +5339,7 @@
 
 - `bcrypt_hash(plain text, strength integer)` → text [sql]
 - `enforce_exclusive_product_owner()` → trigger [plpgsql]
+- `fn_require_approved_promoter()` → trigger [plpgsql]
 - `grant_permission_to_system()` → trigger [plpgsql]
 - `immutable_unaccent(text)` → text [sql]
 - `set_membership_contract_number()` → trigger [plpgsql]

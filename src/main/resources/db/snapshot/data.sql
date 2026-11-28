@@ -644,6 +644,7 @@ COPY app.roles (roles_id, uuid, name, description, is_active, created_at, update
 7	ce111f03-2fb1-6f87-4dbb-3c18b17ae7af	ASESOR	Venta de membresías y consulta de comisiones propias	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 8	4006d978-534c-b258-dd60-fceca161ba6c	ALIADO_PENDIENTE	Aliado con solicitud de alianza en revisión — solo ve y completa su ficha	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 9	e606503f-48bf-4223-b084-5686eb0d9227	AFILIADO_PENDIENTE	Afiliado con registro en curso o en revisión — solo ve y completa su registro	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+10	2220a929-38f6-bc86-0392-82ab078ca34e	ASESOR_PENDIENTE	Asesor auto-registrado pendiente de verificación — solo ve el estado de su solicitud	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 \.
 
 ALTER TABLE app.roles ENABLE TRIGGER ALL;
@@ -667,8 +668,8 @@ ALTER TABLE app.users ENABLE TRIGGER ALL;
 
 ALTER TABLE app.promoters DISABLE TRIGGER ALL;
 
-COPY app.promoters (promoters_id, uuid, user_id, person_id, display_name, description, referral_code, is_system, email, phone, total_referrals, total_commission_paid, is_active, status, created_at, updated_at, created_by, updated_by, promoter_type_id, rank_id, supervisor_id, joined_at, assigned_zone, education_level, profession, years_of_experience, last_company, last_position, vehicle) FROM stdin;
-1	c229dc39-544e-acec-9454-da90c4064326	\N	\N	Centro Óptico Vicente — Administración	Asesor del sistema. Atribuye al área de administración central las afiliaciones registradas por taquilla o sin código de referido. No participa en el ranking público de asesores; sus comisiones se contabilizan a favor de la institución y no se pagan a una persona física.	INSTITUCION	t	\N	\N	0	0.00	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N	\N	1	\N	2026-01-01	\N	\N	\N	\N	\N	\N	\N
+COPY app.promoters (promoters_id, uuid, user_id, person_id, display_name, description, referral_code, is_system, email, phone, total_referrals, total_commission_paid, is_active, status, created_at, updated_at, created_by, updated_by, promoter_type_id, rank_id, supervisor_id, joined_at, assigned_zone, education_level, profession, years_of_experience, last_company, last_position, vehicle, registration_status, registration_channel, registration_note, approved_at, approved_by, rejected_at, rejected_by, rejection_reason) FROM stdin;
+1	c229dc39-544e-acec-9454-da90c4064326	\N	\N	Centro Óptico Vicente — Administración	Asesor del sistema. Atribuye al área de administración central las afiliaciones registradas por taquilla o sin código de referido. No participa en el ranking público de asesores; sus comisiones se contabilizan a favor de la institución y no se pagan a una persona física.	INSTITUCION	t	\N	\N	0	0.00	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N	\N	1	\N	2026-01-01	\N	\N	\N	\N	\N	\N	\N	APPROVED	ADMIN	\N	\N	\N	\N	\N	\N
 \.
 
 ALTER TABLE app.promoters ENABLE TRIGGER ALL;
@@ -1880,6 +1881,7 @@ COPY app.flyway_schema_history (installed_rank, version, description, type, scri
 253	261	organization public identity visible	SQL	V261__organization_public_identity_visible.sql	1011328585	snapshot	2026-01-01 00:00:00	0	t
 254	264	file type policies office documents	SQL	V264__file_type_policies_office_documents.sql	417047414	snapshot	2026-01-01 00:00:00	0	t
 255	265	organization public login counters	SQL	V265__organization_public_login_counters.sql	-1411540337	snapshot	2026-01-01 00:00:00	0	t
+256	266	advisor self registration	SQL	V266__advisor_self_registration.sql	1671994361	snapshot	2026-01-01 00:00:00	0	t
 \.
 
 ALTER TABLE app.flyway_schema_history ENABLE TRIGGER ALL;
@@ -2138,6 +2140,7 @@ COPY app.permission_domains (permission_domains_id, uuid, code, name, icon, desc
 37	763d87eb-c2eb-14ea-9cd6-0203b959071f	PERSON_LICENSES	Colegiaturas	i-lucide-id-card	Colegiaturas profesionales de la persona titular de un aliado profesional (B2P)	125	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 38	52ce995a-030b-6c9c-39f9-c2fd2a6f7af2	ALLY_REQUESTS	Solicitudes de alianza	i-lucide-handshake	Revisión de las solicitudes de alianza y carga masiva de aliados	26	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 39	d739457c-bf7c-ab08-a6f8-20719bd0097c	ONBOARDING_POLICY	Política de registro	i-lucide-user-plus	Auto-registro de afiliados y aliados, aprobación y activación	131	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+40	229b514b-98c0-38af-fc57-438ee78735bc	ADVISOR_REQUESTS	Solicitudes de asesores	i-lucide-user-check	Verificación de los asesores que se registran por su cuenta	27	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 \.
 
 ALTER TABLE app.permission_domains ENABLE TRIGGER ALL;
@@ -2576,6 +2579,10 @@ COPY app.permissions (permissions_id, uuid, name, domain_id, description, is_act
 453	20636b4f-12b8-3849-9741-8948e1a0d739	PROMOTION_SLOT_RELEASE	31	Liberar a mano un cupo de una campaña que no se ha usado, con nota	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 454	f967918a-b224-cd5a-92bb-a09d7d1cfc86	CAMPAIGN_PAYMENT_VIEW	31	Ver la sección Pagos de una campaña: qué pagos confirmaron su cupo	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 455	1f8dc1d2-6745-e1c5-c0af-2101d46523d9	CAMPAIGN_PAYMENT_REMIND	31	Enviar recordatorios internos sobre los pagos que confirman cupos de una campaña	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+456	00f02a98-f301-fcca-b506-24d0f932e89e	ADVISOR_REGISTRATION_REJECT	40	Rechazar o reabrir la solicitud de un asesor	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+457	936216f9-442c-39d1-8225-4b5c8bce8e42	ADVISOR_REGISTRATION_APPROVE	40	Verificar (aprobar) a un asesor auto-registrado	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+458	74fd81a2-cee0-941b-7413-eb67e2774d8c	ADVISOR_REGISTRATION_VIEW_ALL	40	Ver las solicitudes de asesores	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+459	383fec42-2519-e092-07d9-e071957e0578	ADVISOR_REGISTRATION_VIEW_OWN	40	Ver el estado de la solicitud de asesor propia	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 \.
 
 ALTER TABLE app.permissions ENABLE TRIGGER ALL;
@@ -3855,6 +3862,17 @@ COPY app.role_permissions (role_permissions_id, role_id, permission_id, created_
 1551	2	453	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 1553	2	454	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 1555	2	455	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1556	1	456	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1557	1	457	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1558	1	458	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1559	1	459	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1563	2	456	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1564	2	457	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1565	2	458	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1566	3	456	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1567	3	457	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1568	3	458	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1569	10	459	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 \.
 
 ALTER TABLE app.role_permissions ENABLE TRIGGER ALL;
@@ -4469,13 +4487,13 @@ SELECT pg_catalog.setval('app.payments_payments_id_seq', 1, false);
 -- Name: permission_domains_permission_domains_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -
 --
 
-SELECT pg_catalog.setval('app.permission_domains_permission_domains_id_seq', 39, true);
+SELECT pg_catalog.setval('app.permission_domains_permission_domains_id_seq', 40, true);
 
 --
 -- Name: permissions_permissions_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -
 --
 
-SELECT pg_catalog.setval('app.permissions_permissions_id_seq', 455, true);
+SELECT pg_catalog.setval('app.permissions_permissions_id_seq', 459, true);
 
 --
 -- Name: person_credit_entries_person_credit_entries_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -
@@ -4601,13 +4619,13 @@ SELECT pg_catalog.setval('app.report_share_report_share_id_seq', 1, false);
 -- Name: role_permissions_role_permissions_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -
 --
 
-SELECT pg_catalog.setval('app.role_permissions_role_permissions_id_seq', 1555, true);
+SELECT pg_catalog.setval('app.role_permissions_role_permissions_id_seq', 1569, true);
 
 --
 -- Name: roles_roles_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -
 --
 
-SELECT pg_catalog.setval('app.roles_roles_id_seq', 9, true);
+SELECT pg_catalog.setval('app.roles_roles_id_seq', 10, true);
 
 --
 -- Name: scheduled_job_runs_scheduled_job_runs_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -

@@ -123,7 +123,8 @@ public class PromotersService {
         Pageable defaultedPageable = defaultSortResolver.withDefaultSortIfUnsorted(
                 "promoter", pageable);
         Pageable resolvedPageable = SortFieldValidator.resolve(defaultedPageable, SORTABLE_FIELDS, "promoter");
-        Specification<Promoter> spec = includeInactive ? (root, query, cb) -> cb.conjunction() : activeOnly();
+        Specification<Promoter> spec = (includeInactive ? (root, query, cb) -> cb.conjunction() : activeOnly());
+        spec = spec.and(approvedOnly());
         if (filter != null && !filter.isBlank()) {
             RsqlFieldValidator.validate(filter, ALLOWED_FILTER_FIELDS,
                     "promoter.filter.field_not_allowed");
@@ -158,7 +159,7 @@ public class PromotersService {
     public List<OptionDto> listOptions(String q, int limit, List<UUID> currentValues, boolean includeSystem,
                                        boolean includeInactive) {
         Specification<Promoter> base = includeInactive ? (root, query, cb) -> cb.conjunction() : activeOnly();
-        Specification<Promoter> spec = base
+        Specification<Promoter> spec = base.and(approvedOnly())
                 .and(SearchSpecifications.acrossFields(q, "displayName", "referralCode"));
         if (!includeSystem) {
             spec = spec.and((root, query, cb) -> cb.isFalse(root.get("system")));
@@ -177,6 +178,48 @@ public class PromotersService {
     @Transactional
     @Auditable(entity = "promoter", action = AuditAction.CREATE)
     public PromoterDto create(PromoterCreateRequest req) {
+        return mapper.toDetailDto(repository.save(buildNew(req)));
+    }
+
+    /**
+     * Self-registered advisor (V266): same row as {@link #create} but PENDING
+     * operator verification — inactive, {@code INACTIVE} status and an
+     * undisclosed placeholder referral code, so it has no QR, cannot be
+     * resolved by code and receives no commissions until
+     * {@link #activateVerified} runs.
+     */
+    @Transactional
+    public Promoter createPendingSelfRegistered(PromoterCreateRequest req, String note) {
+        Promoter promoter = buildNew(req);
+        promoter.setReferralCode(generatePlaceholderReferralCode());
+        promoter.setActive(false);
+        promoter.setStatus(PromoterStatus.INACTIVE.name());
+        promoter.setRegistrationStatus(Promoter.RegistrationStatus.PENDING);
+        promoter.setRegistrationChannel(Promoter.RegistrationChannel.SELF_SERVICE);
+        promoter.setRegistrationNote(note);
+        return repository.save(promoter);
+    }
+
+    /**
+     * Operator verification of a self-registered advisor: gives it its real
+     * referral code (the one the QR carries), activates it and stamps who
+     * approved it. From here on it can be attributed members and commissions.
+     */
+    @Transactional
+    public void activateVerified(Promoter promoter, UUID actorUuid) {
+        promoter.setRegistrationStatus(Promoter.RegistrationStatus.APPROVED);
+        promoter.setApprovedAt(java.time.Instant.now());
+        promoter.setApprovedBy(actorUuid);
+        promoter.setRejectedAt(null);
+        promoter.setRejectedBy(null);
+        promoter.setRejectionReason(null);
+        promoter.setReferralCode(generateUniqueReferralCode());
+        promoter.setJoinedAt(LocalDate.now(BUSINESS_ZONE));
+        promoter.setActive(true);
+        promoter.setStatus(PromoterStatus.ACTIVE.name());
+    }
+
+    private Promoter buildNew(PromoterCreateRequest req) {
         User user = userRepository.findByUuid(req.userUuid())
                 .orElseThrow(() -> new NoSuchElementException("user.not_found"));
         Person person = user.getPerson();
@@ -212,8 +255,7 @@ public class PromotersService {
         }
         applyIdentity(person, req.firstName(), req.lastName(), req.documentType(), req.documentNumber(),
                 req.birthDate(), req.maritalStatusUuid(), req.landlinePhone(), req.address(), req.cityUuid());
-
-        return mapper.toDetailDto(repository.save(promoter));
+        return promoter;
     }
 
     // ─── Update ─────────────────────────────────────────────────────────────
@@ -229,6 +271,11 @@ public class PromotersService {
         if (req.email() != null)       promoter.setEmail(req.email());
         if (req.phone() != null)       promoter.setPhone(req.phone());
         if (req.promoterTypeUuid() != null) promoter.setPromoterType(resolvePromoterType(req.promoterTypeUuid()));
+        if (!promoter.isApproved() && (Boolean.TRUE.equals(req.active())
+                || PromoterStatus.ACTIVE.name().equals(req.status()))) {
+            // An unverified self-registered advisor is activated only through its verification.
+            throw new IllegalArgumentException("promoter.not_verified");
+        }
         if (req.active() != null)      promoter.setActive(req.active());
         if (req.status() != null)      promoter.setStatus(req.status());
 
@@ -408,6 +455,24 @@ public class PromotersService {
         throw new IllegalArgumentException("promoter.referral_code.generation_exhausted");
     }
 
+    /**
+     * Code of a promoter awaiting verification: {@code PEND-} + 15 random chars (fits the V25 format
+     * {@code ^[A-Z0-9-]{4,20}$}). Never shown to anyone and replaced on approval, so nobody can use it.
+     */
+    private String generatePlaceholderReferralCode() {
+        for (int attempt = 0; attempt < GENERATION_RETRIES; attempt++) {
+            StringBuilder sb = new StringBuilder("PEND-");
+            for (int i = 0; i < 15; i++) {
+                sb.append(ReferralCodeService.ALPHABET.charAt(random.nextInt(ReferralCodeService.ALPHABET.length())));
+            }
+            String candidate = sb.toString();
+            if (!repository.existsByReferralCode(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalArgumentException("promoter.referral_code.generation_exhausted");
+    }
+
     /** Uses {@link ReferralCodeService#ALPHABET} (0/O/1/I/L omitted) for print-safe codes. */
     private String randomCode() {
         StringBuilder sb = new StringBuilder(GENERATED_CODE_LENGTH);
@@ -430,5 +495,10 @@ public class PromotersService {
 
     private static Specification<Promoter> activeOnly() {
         return (root, query, cb) -> cb.isTrue(root.get("active"));
+    }
+
+    /** Self-registered advisors awaiting verification live in the advisor-requests inbox, not in the advisor lists. */
+    private static Specification<Promoter> approvedOnly() {
+        return (root, query, cb) -> cb.equal(root.get("registrationStatus"), Promoter.RegistrationStatus.APPROVED);
     }
 }
