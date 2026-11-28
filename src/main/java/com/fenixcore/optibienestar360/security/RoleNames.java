@@ -31,6 +31,9 @@ public final class RoleNames {
     /** Sales advisor (internally {@code promoter}). */
     public static final String ADVISOR = "ASESOR";
 
+    /** Self-registered advisor awaiting operator verification (V266): sees its own request only, no QR, no commissions. */
+    public static final String ADVISOR_PENDING = "ASESOR_PENDIENTE";
+
     private RoleNames() {
     }
 }

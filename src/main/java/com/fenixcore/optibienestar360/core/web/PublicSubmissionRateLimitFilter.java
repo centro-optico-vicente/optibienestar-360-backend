@@ -43,6 +43,9 @@ public class PublicSubmissionRateLimitFilter extends OncePerRequestFilter {
 
     private static final String AFFILIATION_PATH = "/v1/public/affiliation-requests";
     private static final String ALLY_REQUEST_PATH = "/v1/public/ally-requests";
+    private static final String ADVISOR_REQUEST_PATH = "/v1/public/advisor-requests";
+    /** Live email / cédula check of the advisor form: called on blur, so it has a larger budget of its own. */
+    private static final String ADVISOR_AVAILABILITY_PATH = "/v1/public/advisor-requests/availability";
     private static final String MAGIC_LINK_PATH = "/v1/auth/magic-link";
     private static final String CONTACT_PATH = "/v1/public/contact-messages";
     private static final long WINDOW_MILLIS = Duration.ofHours(1).toMillis();
@@ -54,8 +57,12 @@ public class PublicSubmissionRateLimitFilter extends OncePerRequestFilter {
     private final Map<String, Deque<Long>> hits = new ConcurrentHashMap<>();
     private final Map<String, Deque<Long>> magicLinkHits = new ConcurrentHashMap<>();
     private final Map<String, Deque<Long>> contactHits = new ConcurrentHashMap<>();
+    private final Map<String, Deque<Long>> availabilityHits = new ConcurrentHashMap<>();
     private final MessageSource messageSource;
     private final int maxPerHour;
+
+    @Value("${app.public-rate-limit.availability-checks-per-hour:60}")
+    private int availabilityChecksPerHour = 60;
 
     @Value("${app.public-rate-limit.magic-links-per-hour:10}")
     private int magicLinksPerHour = 10;
@@ -76,7 +83,8 @@ public class PublicSubmissionRateLimitFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String uri = request.getRequestURI();
         return !("POST".equalsIgnoreCase(request.getMethod())
-                && (AFFILIATION_PATH.equals(uri) || ALLY_REQUEST_PATH.equals(uri)
+                && (AFFILIATION_PATH.equals(uri) || ALLY_REQUEST_PATH.equals(uri) || ADVISOR_REQUEST_PATH.equals(uri)
+                        || ADVISOR_AVAILABILITY_PATH.equals(uri)
                         || MAGIC_LINK_PATH.equals(uri) || CONTACT_PATH.equals(uri)));
     }
 
@@ -98,6 +106,8 @@ public class PublicSubmissionRateLimitFilter extends OncePerRequestFilter {
         boolean allowed = ip == null || switch (uri) {
             case MAGIC_LINK_PATH -> tryAcquire(magicLinkHits, ip, now, magicLinksPerHour);
             case CONTACT_PATH -> tryAcquire(contactHits, ip, now, contactBudget());
+            case ADVISOR_AVAILABILITY_PATH -> tryAcquire(availabilityHits, ip, now,
+                    availabilityChecksPerHour > 0 ? availabilityChecksPerHour : 60);
             default -> tryAcquire(ip, now);
         };
         if (!allowed) {

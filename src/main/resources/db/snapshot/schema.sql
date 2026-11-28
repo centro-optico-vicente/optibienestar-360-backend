@@ -100,6 +100,25 @@ END;
 $$;
 
 --
+-- Name: fn_require_approved_promoter(); Type: FUNCTION; Schema: app; Owner: -
+--
+
+CREATE FUNCTION app.fn_require_approved_promoter() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'app', 'public'
+    AS $$
+BEGIN
+    IF NEW.promoter_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM promoters p
+        WHERE p.promoters_id = NEW.promoter_id AND p.registration_status <> 'APPROVED') THEN
+        RAISE EXCEPTION 'promoter % is not verified (registration_status <> APPROVED)', NEW.promoter_id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+--
 -- Name: grant_permission_to_system(); Type: FUNCTION; Schema: app; Owner: -
 --
 
@@ -5297,7 +5316,19 @@ CREATE TABLE app.promoters (
     last_company character varying(150),
     last_position character varying(100),
     vehicle character varying(120),
+    registration_status character varying(10) NOT NULL,
+    registration_channel character varying(12) NOT NULL,
+    registration_note text,
+    approved_at timestamp with time zone,
+    approved_by uuid,
+    rejected_at timestamp with time zone,
+    rejected_by uuid,
+    rejection_reason text,
+    CONSTRAINT chk_promoters_active_requires_approval CHECK (((NOT is_active) OR ((registration_status)::text = 'APPROVED'::text))),
     CONSTRAINT chk_promoters_referral_code_format CHECK (((referral_code)::text ~ '^[A-Z0-9-]{4,20}$'::text)),
+    CONSTRAINT chk_promoters_registration_channel CHECK (((registration_channel)::text = ANY ((ARRAY['ADMIN'::character varying, 'SELF_SERVICE'::character varying])::text[]))),
+    CONSTRAINT chk_promoters_registration_status CHECK (((registration_status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying])::text[]))),
+    CONSTRAINT chk_promoters_rejection_reason CHECK ((((registration_status)::text <> 'REJECTED'::text) OR (rejection_reason IS NOT NULL))),
     CONSTRAINT chk_promoters_system_or_user CHECK (((is_system = true) OR ((user_id IS NOT NULL) AND (person_id IS NOT NULL)))),
     CONSTRAINT ck_promoters_education_level CHECK (((education_level IS NULL) OR ((education_level)::text = ANY ((ARRAY['PRIMARY'::character varying, 'SECONDARY'::character varying, 'TECHNICAL'::character varying, 'UNIVERSITY'::character varying, 'POSTGRADUATE'::character varying])::text[])))),
     CONSTRAINT ck_promoters_years_of_experience CHECK (((years_of_experience IS NULL) OR (years_of_experience >= 0))),
@@ -5329,6 +5360,24 @@ COMMENT ON COLUMN app.promoters.education_level IS 'Nivel académico: PRIMARY, S
 --
 
 COMMENT ON COLUMN app.promoters.vehicle IS 'Vehículo propio (texto libre: marca/modelo/año, o vacío si no tiene)';
+
+--
+-- Name: COLUMN promoters.registration_status; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.promoters.registration_status IS 'Verificación del asesor: PENDING hasta que un operador lo verifica; solo APPROVED puede estar activo, tener QR y generar comisiones';
+
+--
+-- Name: COLUMN promoters.registration_channel; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.promoters.registration_channel IS 'Origen del asesor: ADMIN (alta desde el panel) o SELF_SERVICE (auto-registro público)';
+
+--
+-- Name: COLUMN promoters.registration_note; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.promoters.registration_note IS 'Nota que el asesor escribe al registrarse (texto libre para el operador)';
 
 --
 -- Name: promoters_promoters_id_seq; Type: SEQUENCE; Schema: app; Owner: -
@@ -9795,6 +9844,12 @@ CREATE INDEX idx_promoters_rank ON app.promoters USING btree (rank_id);
 CREATE INDEX idx_promoters_real_leaderboard ON app.promoters USING btree (total_commission_paid DESC) WHERE ((is_active = true) AND (is_system = false));
 
 --
+-- Name: idx_promoters_registration_pending; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX idx_promoters_registration_pending ON app.promoters USING btree (created_at DESC) WHERE ((registration_status)::text = 'PENDING'::text);
+
+--
 -- Name: idx_promoters_supervisor; Type: INDEX; Schema: app; Owner: -
 --
 
@@ -10401,6 +10456,12 @@ CREATE TRIGGER trg_commission_retroactive_topups_updated_at BEFORE UPDATE ON app
 CREATE TRIGGER trg_commission_tiers_updated_at BEFORE UPDATE ON app.commission_tiers FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
 
 --
+-- Name: commissions trg_commissions_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_commissions_require_approved_promoter BEFORE INSERT ON app.commissions FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
+
+--
 -- Name: commissions trg_commissions_updated_at; Type: TRIGGER; Schema: app; Owner: -
 --
 
@@ -10411,6 +10472,12 @@ CREATE TRIGGER trg_commissions_updated_at BEFORE UPDATE ON app.commissions FOR E
 --
 
 CREATE TRIGGER trg_company_bank_accounts_updated_at BEFORE UPDATE ON app.company_bank_accounts FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
+
+--
+-- Name: competitive_commission_awards trg_competitive_awards_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_competitive_awards_require_approved_promoter BEFORE INSERT ON app.competitive_commission_awards FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
 
 --
 -- Name: competitive_commission_award_settlements trg_competitive_commission_award_settlements_updated_at; Type: TRIGGER; Schema: app; Owner: -
@@ -10503,6 +10570,12 @@ CREATE TRIGGER trg_genders_updated_at BEFORE UPDATE ON app.genders FOR EACH ROW 
 CREATE TRIGGER trg_hierarchy_override_tiers_updated_at BEFORE UPDATE ON app.hierarchy_override_tiers FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
 
 --
+-- Name: promoter_hierarchy_overrides trg_hierarchy_overrides_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_hierarchy_overrides_require_approved_promoter BEFORE INSERT ON app.promoter_hierarchy_overrides FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
+
+--
 -- Name: holidays trg_holidays_updated_at; Type: TRIGGER; Schema: app; Owner: -
 --
 
@@ -10531,6 +10604,12 @@ CREATE TRIGGER trg_medical_records_updated_at BEFORE UPDATE ON app.medical_recor
 --
 
 CREATE TRIGGER trg_member_documents_updated_at BEFORE UPDATE ON app.member_documents FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
+
+--
+-- Name: members trg_members_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_members_require_approved_promoter BEFORE INSERT OR UPDATE OF promoter_id ON app.members FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
 
 --
 -- Name: members trg_members_updated_at; Type: TRIGGER; Schema: app; Owner: -
@@ -10687,6 +10766,12 @@ CREATE TRIGGER trg_products_updated_at BEFORE UPDATE ON app.products FOR EACH RO
 --
 
 CREATE TRIGGER trg_professions_updated_at BEFORE UPDATE ON app.professions FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
+
+--
+-- Name: promoter_bonus_awards trg_promoter_bonus_awards_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_promoter_bonus_awards_require_approved_promoter BEFORE INSERT ON app.promoter_bonus_awards FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
 
 --
 -- Name: promoter_bonus_awards trg_promoter_bonus_awards_updated_at; Type: TRIGGER; Schema: app; Owner: -

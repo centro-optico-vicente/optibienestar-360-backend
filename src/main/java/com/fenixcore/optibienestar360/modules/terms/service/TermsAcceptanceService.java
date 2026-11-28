@@ -365,9 +365,16 @@ public class TermsAcceptanceService {
                         type, now);
     }
 
-    /** The user's active advisor record, unless it is a system advisor (INSTITUCION). */
+    /**
+     * The user's advisor record the advisor contract applies to: the active one (never the system
+     * advisor INSTITUCION) or, failing that, a self-registered one still PENDING operator verification
+     * (V266) — it signs its contract on its first sign-in, so once verified its QR works right away.
+     */
     private Optional<Promoter> activeAdvisor(UUID userUuid) {
-        return promoterRepository.findActiveByUserUuid(userUuid).filter(p -> !p.isSystem());
+        return promoterRepository.findActiveByUserUuid(userUuid).filter(p -> !p.isSystem())
+                .or(() -> promoterRepository.findSelfRegisteredByUserUuid(userUuid).stream()
+                        .filter(p -> p.getRegistrationStatus() == Promoter.RegistrationStatus.PENDING)
+                        .findFirst());
     }
 
     /**
