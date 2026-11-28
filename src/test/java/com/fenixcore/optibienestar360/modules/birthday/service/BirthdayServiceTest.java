@@ -1,5 +1,8 @@
 package com.fenixcore.optibienestar360.modules.birthday.service;
 
+import com.fenixcore.optibienestar360.modules.birthday.dto.MyBirthdaysDto.SelfBirthday;
+import com.fenixcore.optibienestar360.modules.birthday.dto.MyBirthdaysDto.SelfRole;
+import com.fenixcore.optibienestar360.modules.person.entity.Person;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -46,5 +49,21 @@ class BirthdayServiceTest {
                 .containsExactly("02-27", "02-28", "02-29", "03-01");
         assertThat(BirthdayService.monthDaysInWindow(LocalDate.of(2028, 2, 27), 1))
                 .containsExactly("02-27", "02-28");
+    }
+
+    @Test
+    void selfBirthday_carriesTheRoleAndTheFullNameForTheCard() {
+        Person person = new Person();
+        person.setFirstName("Ana");
+        person.setLastName("Pérez");
+        person.setBirthDate(LocalDate.of(1990, 11, 28));
+
+        SelfBirthday advisor = BirthdayService.selfBirthday(person, SelfRole.ADVISOR, LocalDate.of(2026, 11, 28));
+
+        assertThat(advisor.role()).isEqualTo(SelfRole.ADVISOR);
+        assertThat(advisor.fullName()).isEqualTo("Ana Pérez");
+        assertThat(advisor.firstName()).isEqualTo("Ana");
+        assertThat(advisor.birthdayToday()).isTrue();
+        assertThat(advisor.age()).isEqualTo(36);
     }
 }
