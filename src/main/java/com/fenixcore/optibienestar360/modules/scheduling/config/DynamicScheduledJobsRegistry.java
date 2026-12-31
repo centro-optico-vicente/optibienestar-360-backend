@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * In-memory JVM-local registry of currently-active scheduled jobs and the
@@ -35,9 +36,10 @@ import java.util.concurrent.ScheduledFuture;
  *       (table {@code scheduled_jobs}) and is the source of truth; the
  *       map only tracks "which jobs has this JVM scheduled".</li>
  *   <li>Each replica has its own independent map. There is no Redis or
- *       cross-replica state for this — the partial-shared coordinator
- *       lives in Postgres (today via the {@code SCHEDULER_ENABLED} env
- *       var; future via {@code pg_try_advisory_lock}).</li>
+ *       cross-replica state for this: every replica fires, and
+ *       {@link JobExecutionService} lets only one claim each fire in
+ *       Postgres. {@code SCHEDULER_ENABLED=false} keeps a replica from
+ *       firing at all.</li>
  * </ul>
  *
  * <p><b>Hot reload:</b> after an admin endpoint commits a mutation to
@@ -86,9 +88,9 @@ public class DynamicScheduledJobsRegistry {
      * That catch-up is async and one-off; the {@link #register} call just
      * above it is what keeps the job running on schedule afterwards.</p>
      *
-     * <p>Before arming anything, runs left {@code RUNNING} by a previous
-     * process are closed ({@link JobExecutionService#failOrphanedRuns}) so a
-     * crash mid-run cannot block its job's concurrency gate forever.</p>
+     * <p>Before arming anything, runs left {@code RUNNING} by a dead process
+     * are closed ({@link JobExecutionService#failOrphanedRuns}) so a crash
+     * mid-run cannot block its job's concurrency gate forever.</p>
      */
     @EventListener(ApplicationReadyEvent.class)
     public synchronized void onApplicationReady() {
@@ -128,6 +130,10 @@ public class DynamicScheduledJobsRegistry {
         UUID jobUuid = job.getUuid();
         String code = job.getCode();
 
+        // Instant of the fire about to run. Spring computes the next execution
+        // only after the current task returns, so the task reads its own instant.
+        AtomicReference<Instant> nextFire = new AtomicReference<>();
+
         Trigger trigger = new Trigger() {
             @Override
             public Instant nextExecution(TriggerContext triggerContext) {
@@ -138,12 +144,14 @@ public class DynamicScheduledJobsRegistry {
                 CronTrigger cron = new CronTrigger(
                         current.getCronExpression(),
                         ZoneId.of(current.getTimezone()));
-                return cron.nextExecution(triggerContext);
+                Instant next = cron.nextExecution(triggerContext);
+                nextFire.set(next);
+                return next;
             }
         };
 
         ScheduledFuture<?> future = taskScheduler.schedule(
-                () -> executionService.runScheduled(jobUuid),
+                () -> executionService.runScheduled(jobUuid, nextFire.get()),
                 trigger);
 
         if (future != null) {

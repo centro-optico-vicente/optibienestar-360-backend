@@ -1882,6 +1882,7 @@ COPY app.flyway_schema_history (installed_rank, version, description, type, scri
 254	264	file type policies office documents	SQL	V264__file_type_policies_office_documents.sql	417047414	snapshot	2026-01-01 00:00:00	0	t
 255	265	organization public login counters	SQL	V265__organization_public_login_counters.sql	-1411540337	snapshot	2026-01-01 00:00:00	0	t
 256	266	advisor self registration	SQL	V266__advisor_self_registration.sql	1671994361	snapshot	2026-01-01 00:00:00	0	t
+257	267	scheduled job run claims	SQL	V267__scheduled_job_run_claims.sql	-843082366	snapshot	2026-01-01 00:00:00	0	t
 \.
 
 ALTER TABLE app.flyway_schema_history ENABLE TRIGGER ALL;
@@ -1919,7 +1920,7 @@ COPY app.holidays (holidays_id, uuid, code, name, description, holiday_date, is_
 7	04db8095-92c9-a27f-367e-e54a498952ca	\N	Día de la Resistencia Indígena	\N	2026-10-12	t	ANNUAL	0	1	\N	\N	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 8	8d630a07-3133-3f6d-0a97-697d46fd3ee5	\N	Nochebuena	\N	2026-12-24	t	ANNUAL	0	1	\N	\N	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 9	a6f33af8-6e4f-316c-0c4f-01152ebd0ec1	\N	Navidad	\N	2026-12-25	t	ANNUAL	0	1	\N	\N	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
-10	759e2be7-87bc-9171-3410-9f49b1eca559	\N	Fin de Año	\N	2026-12-31	t	ANNUAL	0	1	\N	\N	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+10	759e2be7-87bc-9171-3410-9f49b1eca559	\N	Fin de Año	\N	2026-01-01	t	ANNUAL	0	1	\N	\N	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 11	bcc06cce-d163-8917-a182-0759e490e2d0	\N	Jueves Santo	\N	2026-04-02	f	NONE	0	1	\N	\N	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 12	fce0892d-6fc5-d0d3-a6be-355a36425ce1	\N	Viernes Santo	\N	2026-04-03	f	NONE	0	1	\N	\N	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 \.
@@ -3917,7 +3918,7 @@ ALTER TABLE app.scheduled_jobs ENABLE TRIGGER ALL;
 
 ALTER TABLE app.scheduled_job_runs DISABLE TRIGGER ALL;
 
-COPY app.scheduled_job_runs (scheduled_job_runs_id, uuid, scheduled_job_id, started_at, finished_at, duration_ms, outcome, triggered_by, triggered_by_user_uuid, summary, error_message, is_active, created_at, updated_at, created_by, updated_by, attempt_count) FROM stdin;
+COPY app.scheduled_job_runs (scheduled_job_runs_id, uuid, scheduled_job_id, started_at, finished_at, duration_ms, outcome, triggered_by, triggered_by_user_uuid, summary, error_message, is_active, created_at, updated_at, created_by, updated_by, attempt_count, scheduled_fire_at, heartbeat_at) FROM stdin;
 \.
 
 ALTER TABLE app.scheduled_job_runs ENABLE TRIGGER ALL;

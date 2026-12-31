@@ -1,6 +1,6 @@
 # Schema map — `app`
 
-> **GENERATED — do not edit.** Final database after every migration, regenerated with `scripts/db/snapshot.sh --fresh` in the same PR as each new migration (the CI bot commits it if forgotten). Latest migration: V266. Read this instead of replaying migrations. Full DDL: [`schema.sql`](schema.sql); seeded rows: [`data.sql`](data.sql).
+> **GENERATED — do not edit.** Final database after every migration, regenerated with `scripts/db/snapshot.sh --fresh` in the same PR as each new migration (the CI bot commits it if forgotten). Latest migration: V267. Read this instead of replaying migrations. Full DDL: [`schema.sql`](schema.sql); seeded rows: [`data.sql`](data.sql).
 
 119 tables.
 
@@ -3618,6 +3618,7 @@
 - `idx_person_credit_entries_charge` btree (charge_id) WHERE (charge_id IS NOT NULL)
 - `idx_person_credit_entries_payment` btree (payment_id)
 - `idx_person_credit_entries_person` btree (person_id, currency_id) WHERE is_active
+- `uq_person_credit_entries_applied_charge` UNIQUE btree (charge_id) WHERE (((entry_type)::text = 'APPLIED'::text) AND (charge_id IS NOT NULL) AND is_active)
 
 **Triggers**
 - `trg_person_credit_entries_updated_at` BEFORE UPDATE ON app.person_credit_entries FOR EACH ROW EXECUTE FUNCTION set_updated_at()
@@ -4631,6 +4632,8 @@
 - `created_by` uuid
 - `updated_by` uuid
 - `attempt_count` integer NOT NULL DEFAULT 1
+- `scheduled_fire_at` timestamp with time zone — Instante del cron al que corresponde la ejecución; único por tarea para que un solo backend la tome. NULL en ejecuciones manuales y de arranque
+- `heartbeat_at` timestamp with time zone — Última señal de vida del backend que ejecuta la tarea; si envejece con la ejecución en RUNNING, se considera huérfana
 
 **Constraints**
 - PK PRIMARY KEY (scheduled_job_runs_id)
@@ -4646,6 +4649,7 @@
 - `idx_scheduled_job_runs_created` btree (created_at DESC)
 - `idx_scheduled_job_runs_job_started` btree (scheduled_job_id, started_at DESC)
 - `idx_scheduled_job_runs_running` btree (scheduled_job_id) WHERE ((outcome)::text = 'RUNNING'::text)
+- `uq_scheduled_job_runs_fire` UNIQUE btree (scheduled_job_id, scheduled_fire_at) WHERE (scheduled_fire_at IS NOT NULL)
 
 **Triggers**
 - `trg_scheduled_job_runs_updated_at` BEFORE UPDATE ON app.scheduled_job_runs FOR EACH ROW EXECUTE FUNCTION set_updated_at()
