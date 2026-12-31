@@ -315,7 +315,7 @@ Mismo patrón de `V54__document_permissions.sql` (`permissions`/`permission_doma
 
 - **`<DOMAIN>_AUDIT_VIEW`** — ver el historial de cambios (timeline) de un registro de esa entidad.
 - **`<DOMAIN>_AUDIT_RESTORE`** — restaurar a un punto del historial (permiso creado, funcionalidad **no implementada** en este entregable).
-- **`<DOMAIN>_REPORT_GENERATE`** — generar reporte sobre esa entidad.
+- **`<DOMAIN>_REPORT_GENERATE`** — generar reporte sobre esa entidad. Las tablas exportables por `/v1/documents/tables` y `/v1/documents/records`, y el permiso de cada una, están en la lista cerrada `ExportableTables`: una pantalla nueva con botón de imprimir debe agregarse ahí.
 - **`REPORT_SHARE`** (único, no por dominio) — crear enlace de `report_share` (permiso y tabla listos, funcionalidad **no implementada**).
 
 ## Mecanismo `DisplayFormatter` — convención `_Display` generalizada
