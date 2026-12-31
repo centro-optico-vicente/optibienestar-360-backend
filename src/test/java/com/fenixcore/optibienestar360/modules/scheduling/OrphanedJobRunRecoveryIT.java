@@ -6,14 +6,13 @@ import com.fenixcore.optibienestar360.modules.scheduling.entity.ScheduledJobRun.
 import com.fenixcore.optibienestar360.modules.scheduling.entity.ScheduledJobRun.TriggerSource;
 import com.fenixcore.optibienestar360.modules.scheduling.repository.ScheduledJobRepository;
 import com.fenixcore.optibienestar360.modules.scheduling.repository.ScheduledJobRunRepository;
+import com.fenixcore.optibienestar360.support.PostgresSpringBootTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -32,8 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * duration, finished runs and runs with a recent heartbeat are untouched, and the job's concurrency
  * gate opens again. Same skip-if-unreachable pattern as {@code LinkStatusIT}.
  */
-@SpringBootTest
-@ActiveProfiles("dev")
+@PostgresSpringBootTest
 class OrphanedJobRunRecoveryIT {
 
     @Autowired private ScheduledJobRepository jobRepository;

@@ -4,14 +4,13 @@ import com.fenixcore.optibienestar360.core.audit.dto.LoginAuditLogDto;
 import com.fenixcore.optibienestar360.core.audit.entity.LoginAuditLog;
 import com.fenixcore.optibienestar360.core.audit.repository.LoginAuditLogRepository;
 import com.fenixcore.optibienestar360.security.RoleNames;
+import com.fenixcore.optibienestar360.support.PostgresSpringBootTest;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -33,8 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * exactly what {@code AuthService} calls at each step. Same real-Postgres,
  * skip-if-unreachable pattern as {@code DataChangeAuditIT}/{@code ReportAuditIT}.
  */
-@SpringBootTest
-@ActiveProfiles("dev")
+@PostgresSpringBootTest
 class LoginAuditIT {
 
 	@Autowired
