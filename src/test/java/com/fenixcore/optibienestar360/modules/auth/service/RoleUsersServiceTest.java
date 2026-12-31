@@ -19,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -43,6 +44,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class RoleUsersServiceTest {
 
+    private static final UUID ACTOR = UUID.randomUUID();
+
     @Mock private RoleRepository roleRepository;
     @Mock private PermissionRepository permissionRepository;
     @Mock private UserRepository userRepository;
@@ -65,7 +68,7 @@ class RoleUsersServiceTest {
         UUID userUuid = UUID.randomUUID();
         when(roleRepository.findByUuid(roleUuid)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.assignUser(roleUuid, userUuid))
+        assertThatThrownBy(() -> service.assignUser(roleUuid, userUuid, ACTOR))
                 .isInstanceOf(NoSuchElementException.class)
                 .hasMessage("role.not_found");
 
@@ -79,7 +82,7 @@ class RoleUsersServiceTest {
         when(roleRepository.findByUuid(roleUuid)).thenReturn(Optional.of(role(1L)));
         when(userRepository.findByUuid(userUuid)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.assignUser(roleUuid, userUuid))
+        assertThatThrownBy(() -> service.assignUser(roleUuid, userUuid, ACTOR))
                 .isInstanceOf(NoSuchElementException.class)
                 .hasMessage("user.not_found");
 
@@ -97,7 +100,7 @@ class RoleUsersServiceTest {
         when(userRepository.findByUuid(userUuid)).thenReturn(Optional.of(user));
         when(userRoleRepository.findByUserIdAndRoleId(2L, 1L)).thenReturn(Optional.empty());
 
-        service.assignUser(roleUuid, userUuid);
+        service.assignUser(roleUuid, userUuid, ACTOR);
 
         ArgumentCaptor<UserRole> captor = ArgumentCaptor.forClass(UserRole.class);
         verify(userRoleRepository).save(captor.capture());
@@ -121,7 +124,7 @@ class RoleUsersServiceTest {
         when(userRepository.findByUuid(userUuid)).thenReturn(Optional.of(user));
         when(userRoleRepository.findByUserIdAndRoleId(2L, 1L)).thenReturn(Optional.of(existing));
 
-        service.assignUser(roleUuid, userUuid);
+        service.assignUser(roleUuid, userUuid, ACTOR);
 
         assertThat(existing.isActive()).isTrue();
         verify(userRoleRepository).save(existing);
@@ -142,7 +145,7 @@ class RoleUsersServiceTest {
         when(userRepository.findByUuid(userUuid)).thenReturn(Optional.of(user));
         when(userRoleRepository.findByUserIdAndRoleId(2L, 1L)).thenReturn(Optional.of(existing));
 
-        service.removeUser(roleUuid, userUuid);
+        service.removeUser(roleUuid, userUuid, ACTOR);
 
         assertThat(existing.isActive()).isFalse();
         verify(blacklistService, times(1)).markUserInvalidatedNow(userUuid.toString());
@@ -160,13 +163,13 @@ class RoleUsersServiceTest {
         when(userRepository.findByUuid(userUuid)).thenReturn(Optional.of(user));
         when(userRoleRepository.findByUserIdAndRoleId(2L, 1L)).thenReturn(Optional.of(pivot(role, user)));
 
-        service.removeUser(roleUuid, userUuid);
+        service.removeUser(roleUuid, userUuid, ACTOR);
 
         assertThat(user.getDefaultRole()).isNull();
 
         // Removing another role keeps the default.
         user.setDefaultRole(other);
-        service.removeUser(roleUuid, userUuid);
+        service.removeUser(roleUuid, userUuid, ACTOR);
         assertThat(user.getDefaultRole()).isSameAs(other);
     }
 
@@ -192,7 +195,7 @@ class RoleUsersServiceTest {
         when(userRepository.findByUuid(userUuid)).thenReturn(Optional.of(user));
         when(userRoleRepository.findByUserIdAndRoleId(2L, 1L)).thenReturn(Optional.empty());
 
-        service.removeUser(roleUuid, userUuid);
+        service.removeUser(roleUuid, userUuid, ACTOR);
 
         verifyNoInteractions(blacklistService);
     }
@@ -217,6 +220,48 @@ class RoleUsersServiceTest {
         assertThat(rows).extracting(RoleUserDto::isDefault).containsExactly(true, false, false);
     }
 
+    // ─── Membership rules ─────────────────────────────────────────
+
+    @Test
+    void nonSystemActor_cannotAssignNorRemoveTheSystemRole() {
+        Role system = systemRole();
+        UUID userUuid = UUID.randomUUID();
+        actorHolding(role(9L));
+
+        assertThatThrownBy(() -> service.assignUser(system.getUuid(), userUuid, ACTOR))
+                .isInstanceOf(AccessDeniedException.class).hasMessage("user.system.role_not_assignable");
+        assertThatThrownBy(() -> service.removeUser(system.getUuid(), userUuid, ACTOR))
+                .isInstanceOf(AccessDeniedException.class).hasMessage("user.system.role_not_assignable");
+
+        verifyNoInteractions(userRoleRepository, blacklistService);
+    }
+
+    @Test
+    void systemActor_assignsTheSystemRole() {
+        Role system = systemRole();
+        UUID userUuid = UUID.randomUUID();
+        actorHolding(system);
+        when(userRepository.findByUuid(userUuid)).thenReturn(Optional.of(user(2L, userUuid)));
+        when(userRoleRepository.findByUserIdAndRoleId(2L, 1L)).thenReturn(Optional.empty());
+
+        service.assignUser(system.getUuid(), userUuid, ACTOR);
+
+        verify(userRoleRepository).save(any());
+    }
+
+    @Test
+    void nobodyChangesTheirOwnRoles() {
+        Role role = role(1L);
+        when(roleRepository.findByUuid(role.getUuid())).thenReturn(Optional.of(role));
+
+        assertThatThrownBy(() -> service.assignUser(role.getUuid(), ACTOR, ACTOR))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("user.self.cannot_change_own_roles");
+        assertThatThrownBy(() -> service.removeUser(role.getUuid(), ACTOR, ACTOR))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("user.self.cannot_change_own_roles");
+
+        verifyNoInteractions(userRoleRepository, blacklistService);
+    }
+
     // ─── Fixtures ───────────────────────────────────────────────────────────
 
     private Role role(long id) {
@@ -225,6 +270,19 @@ class RoleUsersServiceTest {
         r.setUuid(UUID.randomUUID());
         r.setName(RoleNames.ADMINISTRATOR);
         return r;
+    }
+
+    private Role systemRole() {
+        Role system = role(1L);
+        system.setName(RoleNames.SYSTEM);
+        when(roleRepository.findByUuid(system.getUuid())).thenReturn(Optional.of(system));
+        return system;
+    }
+
+    private void actorHolding(Role role) {
+        User actor = user(7L, ACTOR);
+        actor.getUserRoles().add(pivot(role, actor));
+        when(userRepository.findWithRolesByUuid(ACTOR)).thenReturn(Optional.of(actor));
     }
 
     private UserRole pivot(Role role, User user) {
