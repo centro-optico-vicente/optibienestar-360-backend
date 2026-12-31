@@ -212,15 +212,11 @@ jobs:
       #     cache-from: type=gha,scope=docker-debian
       #     cache-to: type=gha,mode=min,scope=docker-debian
 
-      # `runtime` is the stage publish.yaml actually builds and pushes on release
-      # (it compiles from source inside the image, no prebuilt JAR). ci.yaml's
-      # steps above only ever exercised `from-prebuilt`, so a break in the
-      # from-source compile path went undetected until release time — the worst
-      # place to find out, since a release is already tagged and published by
-      # then. Gated on `docker` (Dockerfile/context changed) OR `build-config`
-      # (Gradle files changed) since either can break an in-container source
-      # build. No prebuilt JAR is fed in — this genuinely compiles from source,
-      # same as the release build.
+      # `runtime` compiles from source inside the image, with no prebuilt JAR. The
+      # release (publish.yaml) ships `from-prebuilt`, validated above; this stage is
+      # the one a plain local `docker build --target runtime` relies on. Gated on
+      # `docker` (Dockerfile/context changed) OR `build-config` (Gradle files
+      # changed) since either can break an in-container source build.
       - name: Validate Alpine image (runtime build, no push)
         if: steps.docker-changes.outputs.docker == 'true' || steps.docker-changes.outputs.build-config == 'true'
         uses: docker/build-push-action@v7
