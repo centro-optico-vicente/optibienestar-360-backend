@@ -35,8 +35,13 @@ import java.util.concurrent.TimeoutException;
  *   <li>Each invocation runs through {@code schedulerExecutor} (pool of 5).</li>
  *   <li>Bookkeeping (startRun + finalizeRun) commits in independent
  *       transactions via {@link TransactionTemplate} so the RUNNING row is
- *       visible to concurrent calls (and future multi-replica peers) the
+ *       visible to concurrent calls and to other backend instances the
  *       instant it's inserted.</li>
+ *   <li>Several instances may be up (rolling deploy, replicas) and all of
+ *       them arm the same crons. A run starts only after claiming it: under a
+ *       lock on the job row, the gate is checked and the RUNNING row written.
+ *       A cron fire is claimed by its instant, so an instance arriving after
+ *       the first one already finished does not run it again.</li>
  *   <li>Manual trigger uses {@link CompletableFuture#get(long, TimeUnit)}
  *       with {@code max_sync_seconds} — on timeout we return 202 but the
  *       future keeps running and finalizes the row when done.</li>
@@ -54,6 +59,7 @@ public class JobExecutionService {
     private final ScheduledJobRepository jobRepository;
     private final ScheduledJobRunRepository runRepository;
     private final List<ScheduledJobRunner> runners;
+    private final JobRunHeartbeat heartbeat;
 
     @Qualifier("schedulerExecutor")
     private final ThreadPoolTaskExecutor schedulerExecutor;
@@ -89,25 +95,16 @@ public class JobExecutionService {
     }
 
     /**
-     * Closes run rows left {@code RUNNING} by a previous process that died
-     * mid-run (OOM kill, SIGKILL, host reboot). Such a row never gets its
-     * {@code finalizeRun} and, for {@code allow_concurrent=false} jobs, makes
-     * every later fire a {@code SKIPPED_CONCURRENT} forever.
-     *
-     * <p>Must only be called by the scheduler replica at startup, before it
-     * arms any trigger: at that point no run of this JVM exists yet, so every
-     * {@code RUNNING} row is an orphan. Correct only while the deployment
-     * runs a single scheduler replica; with several, this needs a heartbeat
-     * or lease per run instead.</p>
+     * Closes run rows left {@code RUNNING} by a process that died mid-run
+     * (OOM kill, SIGKILL, host reboot). Only rows without a recent heartbeat
+     * are touched, so an instance booting during a rolling deploy does not
+     * close the runs of the one it replaces. A run orphaned moments before
+     * this call is picked up later by {@link JobRunHeartbeat}.
      *
      * @return number of orphaned runs closed
      */
     public int failOrphanedRuns() {
-        int closed = runRepository.failAllRunning(Instant.now(), "Interrupted by application restart");
-        if (closed > 0) {
-            log.warn("Closed {} orphaned scheduled job run(s) left RUNNING by a previous process", closed);
-        }
-        return closed;
+        return heartbeat.closeStaleRuns();
     }
 
     // ─── Manual trigger (hybrid sync/async) ────────────────────────────────
@@ -116,22 +113,32 @@ public class JobExecutionService {
         ScheduledJob job = jobRepository.findByUuid(jobUuid)
                 .orElseThrow(() -> new NoSuchElementException("scheduled_job.not_found"));
 
-        if (!job.isAllowConcurrent() && runRepository.hasRunningFor(job.getId())) {
-            throw new IllegalArgumentException("scheduled_job.run.already_in_flight");
-        }
-
         ScheduledJobRunner runner = runnersByCode.get(job.getCode());
         if (runner == null) {
             throw new IllegalArgumentException("scheduled_job.runner.not_registered");
         }
 
-        ScheduledJobRun run = txTemplate.execute(status ->
-                startRun(job, TriggerSource.MANUAL, actorUserUuid));
+        ScheduledJobRun run = txTemplate.execute(status -> {
+            ScheduledJob locked = jobRepository.findByUuidForUpdate(jobUuid)
+                    .orElseThrow(() -> new NoSuchElementException("scheduled_job.not_found"));
+            if (!locked.isAllowConcurrent() && runRepository.hasRunningFor(locked.getId())) {
+                throw new IllegalArgumentException("scheduled_job.run.already_in_flight");
+            }
+            return startRun(locked, TriggerSource.MANUAL, actorUserUuid, null);
+        });
         Long runId = run.getId();
         UUID runUuid = run.getUuid();
 
-        CompletableFuture<AttemptedResult> future = CompletableFuture
-                .supplyAsync(() -> runWithRetries(runner, job), schedulerExecutor)
+        heartbeat.track(runId);
+        CompletableFuture<AttemptedResult> future;
+        try {
+            future = CompletableFuture.supplyAsync(() -> runWithRetries(runner, job), schedulerExecutor);
+        } catch (RuntimeException rejected) {
+            // Pool full or shutting down: without a heartbeat the RUNNING row is closed as stale.
+            heartbeat.untrack(runId);
+            throw rejected;
+        }
+        future = future
                 .whenComplete((attempted, throwable) -> {
                     AttemptedResult finalAttempt = throwable != null
                             ? new AttemptedResult(JobRunResult.failure("Runner threw: " + throwable.getMessage()), 1)
@@ -140,6 +147,8 @@ public class JobExecutionService {
                         txTemplate.executeWithoutResult(status -> finalizeRun(runId, finalAttempt));
                     } catch (RuntimeException ex) {
                         log.error("Failed to finalize run {} for job {}", runUuid, job.getCode(), ex);
+                    } finally {
+                        heartbeat.untrack(runId);
                     }
                 });
 
@@ -166,10 +175,13 @@ public class JobExecutionService {
      * Entry point for the registry's {@code Trigger}-driven invocations. We
      * re-fetch the job by uuid to pick up any cron / enabled edits that
      * happened between the trigger computation and the fire. Returns
-     * immediately if the job is no longer eligible.
+     * immediately if the job is no longer eligible, or if another instance
+     * already claimed this fire.
+     *
+     * @param fireAt the cron instant being fired, identical in every instance
      */
-    public void runScheduled(UUID jobUuid) {
-        runTriggered(jobUuid, TriggerSource.SCHEDULED);
+    public void runScheduled(UUID jobUuid, Instant fireAt) {
+        runTriggered(jobUuid, TriggerSource.SCHEDULED, fireAt);
     }
 
     /**
@@ -182,37 +194,30 @@ public class JobExecutionService {
      * <em>after</em> the job's normal cron trigger is armed — that trigger
      * keeps owning every future firing; this only fills the gap for the one
      * that already should have happened. Dispatched onto
-     * {@code schedulerExecutor} so it never blocks application startup, and
-     * re-checks {@code lastRunAt} once inside the async task in case another
-     * trigger (e.g. a very tight cron) already ran it in the meantime.</p>
+     * {@code schedulerExecutor} so it never blocks application startup; the
+     * claim re-checks {@code lastRunAt} in case another trigger or another
+     * instance already ran it in the meantime.</p>
      */
     public void triggerStartupCatchUp(UUID jobUuid) {
-        schedulerExecutor.execute(() -> {
-            ScheduledJob job = jobRepository.findByUuid(jobUuid).orElse(null);
-            if (job == null || job.getLastRunAt() != null) return;
-            runTriggered(jobUuid, TriggerSource.STARTUP);
-        });
+        schedulerExecutor.execute(() -> runTriggered(jobUuid, TriggerSource.STARTUP, null));
     }
 
-    private void runTriggered(UUID jobUuid, TriggerSource source) {
+    private void runTriggered(UUID jobUuid, TriggerSource source, Instant fireAt) {
         ScheduledJob job = jobRepository.findByUuid(jobUuid).orElse(null);
         if (job == null || !job.isActive() || !job.isEnabled()) return;
 
-        if (!job.isAllowConcurrent() && runRepository.hasRunningFor(job.getId())) {
-            log.info("Skipping {} fire for {} — previous run still in flight", source, job.getCode());
-            recordSkip(job, source);
-            return;
-        }
-
+        // Before claiming: during a deploy the previous version may lack the
+        // runner of a new job and must leave the fire to the instance that has it.
         ScheduledJobRunner runner = runnersByCode.get(job.getCode());
         if (runner == null) {
             log.warn("No runner registered for code {} — {} fire skipped", job.getCode(), source);
             return;
         }
 
-        ScheduledJobRun run = txTemplate.execute(status ->
-                startRun(job, source, null));
+        ScheduledJobRun run = txTemplate.execute(status -> claimRun(jobUuid, source, fireAt));
+        if (run == null) return;
         Long runId = run.getId();
+        heartbeat.track(runId);
 
         AttemptedResult attempted;
         try {
@@ -226,7 +231,36 @@ public class JobExecutionService {
             txTemplate.executeWithoutResult(status -> finalizeRun(runId, finalAttempt));
         } catch (RuntimeException ex) {
             log.error("Failed to finalize {} run {} for job {}", source, run.getUuid(), job.getCode(), ex);
+        } finally {
+            heartbeat.untrack(runId);
         }
+    }
+
+    /**
+     * Decides, under a lock on the job row, whether this instance executes the
+     * fire. Runs in its own short transaction: the lock is released before the
+     * runner starts, and from then on the RUNNING row is what keeps others out.
+     *
+     * @return the started run, or {@code null} when it must not run here
+     */
+    private ScheduledJobRun claimRun(UUID jobUuid, TriggerSource source, Instant fireAt) {
+        ScheduledJob job = jobRepository.findByUuidForUpdate(jobUuid).orElse(null);
+        if (job == null || !job.isActive() || !job.isEnabled()) return null;
+
+        if (fireAt != null && runRepository.existsByScheduledJobIdAndScheduledFireAt(job.getId(), fireAt)) {
+            log.debug("Fire {} of {} already claimed by another instance", fireAt, job.getCode());
+            return null;
+        }
+        if (source == TriggerSource.STARTUP
+                && (job.getLastRunAt() != null || runRepository.hasRunningFor(job.getId()))) {
+            return null; // the catch-up is one-off: it already ran or is running
+        }
+        if (!job.isAllowConcurrent() && runRepository.hasRunningFor(job.getId())) {
+            log.info("Skipping {} fire for {} — previous run still in flight", source, job.getCode());
+            recordSkip(job, source, fireAt);
+            return null;
+        }
+        return startRun(job, source, null, fireAt);
     }
 
     // ─── Internals ─────────────────────────────────────────────────────────
@@ -275,17 +309,20 @@ public class JobExecutionService {
 
     private record AttemptedResult(JobRunResult result, int attempts) {}
 
-    private ScheduledJobRun startRun(ScheduledJob job, TriggerSource source, UUID actorUuid) {
+    private ScheduledJobRun startRun(ScheduledJob job, TriggerSource source, UUID actorUuid, Instant fireAt) {
         ScheduledJobRun run = new ScheduledJobRun();
         run.setScheduledJob(job);
-        run.setStartedAt(Instant.now());
+        Instant now = Instant.now();
+        run.setStartedAt(now);
+        run.setHeartbeatAt(now);
+        run.setScheduledFireAt(fireAt);
         run.setOutcome(Outcome.RUNNING.name());
         run.setTriggeredBy(source.name());
         run.setTriggeredByUserUuid(actorUuid);
         run = runRepository.save(run);
 
-        // Reload job in the current persistence context to mark the soft mutex
-        jobRepository.findById(job.getId()).ifPresent(managed -> managed.setLockHeld(true));
+        // `job` is managed: callers load it with the row lock in this same transaction
+        job.setLockHeld(true);
 
         return run;
     }
@@ -308,16 +345,15 @@ public class JobExecutionService {
         });
     }
 
-    private void recordSkip(ScheduledJob job, TriggerSource source) {
-        txTemplate.executeWithoutResult(status -> {
-            ScheduledJobRun skip = new ScheduledJobRun();
-            skip.setScheduledJob(job);
-            skip.setStartedAt(Instant.now());
-            skip.setFinishedAt(Instant.now());
-            skip.setDurationMs(0L);
-            skip.setOutcome(Outcome.SKIPPED_CONCURRENT.name());
-            skip.setTriggeredBy(source.name());
-            runRepository.save(skip);
-        });
+    private void recordSkip(ScheduledJob job, TriggerSource source, Instant fireAt) {
+        ScheduledJobRun skip = new ScheduledJobRun();
+        skip.setScheduledJob(job);
+        skip.setStartedAt(Instant.now());
+        skip.setFinishedAt(Instant.now());
+        skip.setDurationMs(0L);
+        skip.setOutcome(Outcome.SKIPPED_CONCURRENT.name());
+        skip.setTriggeredBy(source.name());
+        skip.setScheduledFireAt(fireAt);
+        runRepository.save(skip);
     }
 }

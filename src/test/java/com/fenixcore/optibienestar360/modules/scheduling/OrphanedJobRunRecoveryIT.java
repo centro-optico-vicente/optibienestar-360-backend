@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.io.IOException;
@@ -23,11 +24,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Startup recovery of runs left {@code RUNNING} by a process that died
- * mid-run, against real Postgres: the orphan is closed as {@code FAILED}
- * with a duration, finished runs are untouched, and the job's concurrency
+ * Recovery of runs left {@code RUNNING} by a process that died mid-run,
+ * against real Postgres: the orphan is closed as {@code FAILED} with a
+ * duration, finished runs and runs with a recent heartbeat are untouched, and the job's concurrency
  * gate opens again. Same skip-if-unreachable pattern as {@code LinkStatusIT}.
  */
 @SpringBootTest
@@ -36,6 +38,8 @@ class OrphanedJobRunRecoveryIT {
 
     @Autowired private ScheduledJobRepository jobRepository;
     @Autowired private ScheduledJobRunRepository runRepository;
+
+    private static final long STALE_SECONDS = 180;
 
     private final List<Long> created = new ArrayList<>();
 
@@ -84,15 +88,39 @@ class OrphanedJobRunRecoveryIT {
         ScheduledJobRun orphan = save(job, Outcome.RUNNING, startedAt);
         assertThat(runRepository.hasRunningFor(job.getId())).isTrue();
 
-        int closed = runRepository.failAllRunning(Instant.now(), "Interrupted by application restart");
+        int closed = runRepository.failStaleRunning(STALE_SECONDS, "Interrupted");
 
         assertThat(closed).isGreaterThanOrEqualTo(1);
         ScheduledJobRun reloaded = runRepository.findById(orphan.getId()).orElseThrow();
         assertThat(reloaded.getOutcome()).isEqualTo(Outcome.FAILED.name());
         assertThat(reloaded.getFinishedAt()).isNotNull();
         assertThat(reloaded.getDurationMs()).isBetween(3_500_000L, 3_700_000L);
-        assertThat(reloaded.getErrorMessage()).isEqualTo("Interrupted by application restart");
+        assertThat(reloaded.getErrorMessage()).isEqualTo("Interrupted");
         assertThat(runRepository.hasRunningFor(job.getId())).isFalse();
+    }
+
+    @Test
+    void aLongRunWithARecentHeartbeatIsLeftRunning() {
+        ScheduledJobRun live = save(seededJob(), Outcome.RUNNING, Instant.now().minus(Duration.ofHours(1)));
+
+        assertThat(runRepository.touchHeartbeat(List.of(live.getId()))).isEqualTo(1);
+        runRepository.failStaleRunning(STALE_SECONDS, "Interrupted");
+
+        assertThat(runRepository.findById(live.getId()).orElseThrow().getOutcome()).isEqualTo(Outcome.RUNNING.name());
+    }
+
+    @Test
+    void theSameFireCannotBeClaimedTwice() {
+        ScheduledJob job = seededJob();
+        Instant fireAt = Instant.parse("2020-01-01T07:00:00Z");
+        ScheduledJobRun first = save(job, Outcome.SUCCESS, fireAt);
+        first.setScheduledFireAt(fireAt);
+        runRepository.save(first);
+
+        assertThat(runRepository.existsByScheduledJobIdAndScheduledFireAt(job.getId(), fireAt)).isTrue();
+        ScheduledJobRun second = save(job, Outcome.SUCCESS, fireAt);
+        second.setScheduledFireAt(fireAt);
+        assertThatThrownBy(() -> runRepository.saveAndFlush(second)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
@@ -100,7 +128,7 @@ class OrphanedJobRunRecoveryIT {
         ScheduledJob job = seededJob();
         ScheduledJobRun done = save(job, Outcome.SUCCESS, Instant.now().minus(Duration.ofMinutes(5)));
 
-        runRepository.failAllRunning(Instant.now(), "Interrupted by application restart");
+        runRepository.failStaleRunning(STALE_SECONDS, "Interrupted");
 
         ScheduledJobRun reloaded = runRepository.findById(done.getId()).orElseThrow();
         assertThat(reloaded.getOutcome()).isEqualTo(Outcome.SUCCESS.name());
