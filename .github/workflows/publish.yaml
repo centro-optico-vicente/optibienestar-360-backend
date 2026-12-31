@@ -15,9 +15,18 @@ env:
 
 
 jobs:
+  # Tests the release and ships that same JAR. Everything runs in one job on
+  # purpose: the image is built from the build/libs/ this runner just tested, so
+  # nothing is recompiled and no cross-job artifact eats storage quota (#24).
   build-and-test:
-    name: Build and Test
+    name: Build, Test & Publish image
     runs-on: ubuntu-latest
+    outputs:
+      # Set once the build passed, so a failed image push does not keep the
+      # OpenAPI contract from being attached.
+      build_passed: ${{ steps.jar.outcome == 'success' }}
+    env:
+      HAS_DOCKER_HUB: ${{ vars.DOCKER_HUB_USERNAME != '' && secrets.DOCKER_HUB_TOKEN != '' }}
 
     services:
       postgres:
@@ -55,7 +64,8 @@ jobs:
           PGPASSWORD: postgres
 
       - name: Build and Test
-        run: ./gradlew build --no-daemon --console=plain --warning-mode all --stacktrace
+        # --no-build-cache: the released classes always come from this checkout.
+        run: ./gradlew build --no-daemon --no-build-cache --console=plain --warning-mode all --stacktrace -PdeployVersion="$RELEASE_TAG"
         env:
           SPRING_PROFILES_ACTIVE: dev
           DATABASE_HOST: localhost
@@ -69,6 +79,7 @@ jobs:
           # changeme-dev otherwise).
           DATABASE_MIGRATION_USER: postgres
           DATABASE_MIGRATION_PASSWORD: postgres
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
 
       # OpenAPI contract written by OpenApiContractIT during the build above
       # (ADR LOC-0015). Handed to the attach-openapi-to-release job below.
@@ -80,17 +91,118 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Locate the tested JAR
+        id: jar
+        run: |
+          mapfile -t jars < <(find build/libs -name '*.jar' ! -name '*-plain.jar')
+          if [ "${#jars[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one bootable JAR in build/libs, found ${#jars[@]}: ${jars[*]}"
+            exit 1
+          fi
+          echo "sha256=$(sha256sum "${jars[0]}" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Warn when Docker Hub is not configured
+        if: env.HAS_DOCKER_HUB != 'true'
+        run: echo "::warning::DOCKER_HUB_USERNAME / DOCKER_HUB_TOKEN are not configured, no image will be published"
+
+      - name: Set up Docker Buildx
+        if: env.HAS_DOCKER_HUB == 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Docker metadata (Alpine)
+        id: meta
+        if: env.HAS_DOCKER_HUB == 'true'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.DOCKER_HUB_REPOSITORY }}
+          flavor: |
+            latest=false
+          tags: |
+            # docker/metadata-action tag extractors read from github.ref by
+            # DEFAULT — including type=ref,event=tag AND type=semver. On a
+            # `release: published` trigger github.ref is `refs/heads/main`
+            # (the release's target branch), NOT `refs/tags/<version>`, so
+            # both extractors match nothing and emit no versioned tag.
+            #
+            # Fix: use type=raw with value read explicitly from
+            # github.event.release.tag_name, which is the release name (e.g.
+            # "0.0.035") on the release event payload.
+            type=raw,value=${{ github.event.release.tag_name }},suffix=-alpine
+            type=raw,value=alpine,enable=${{ !github.event.release.prerelease }}
+            # Alpine is the only published flavor, so it also owns `latest`.
+            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
+
+      - name: Build Docker Alpine image (no push yet)
+        if: env.HAS_DOCKER_HUB == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./docker/alpine.Dockerfile
+          # Packages the JAR tested above. The stage gets it only through this
+          # build-context: drop it and the build fails on `test -s /app/app.jar`.
+          target: from-prebuilt
+          build-contexts: |
+            prebuilt-src=build/libs/
+          platforms: linux/amd64
+          load: true
+          # Attestations cannot be loaded into the local image store.
+          provenance: false
+          build-args: |
+            BUILD_VERSION=${{ github.event.release.tag_name }}
+            BUILD_DATE=${{ github.event.release.published_at }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Never add a layer cache here: BuildKit can answer the JAR's COPY from
+          # cache, even when no JAR is supplied, and ship old code under a new
+          # tag (that is how 0.0.023 went out stale).
+          no-cache: true
+
+      # The image is pushed only if it holds, byte for byte, the tested JAR.
+      - name: Verify the image ships the tested JAR
+        if: env.HAS_DOCKER_HUB == 'true'
+        env:
+          EXPECTED: ${{ steps.jar.outputs.sha256 }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          image=$(head -n1 <<< "$TAGS")
+          actual=$(docker run --rm --entrypoint sha256sum "$image" /app/app.jar | cut -d' ' -f1)
+          echo "tested: $EXPECTED"
+          echo "image:  $actual"
+          if [ -z "$EXPECTED" ] || [ "$actual" != "$EXPECTED" ]; then
+            echo "::error::The image does not contain the JAR tested in this run"
+            exit 1
+          fi
+
+      - name: Login to Docker Hub
+        if: env.HAS_DOCKER_HUB == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.DOCKER_HUB_REGISTRY }}
+          username: ${{ vars.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+
+      # Pushes the verified image itself, without building again.
+      - name: Push Docker Alpine image
+        if: env.HAS_DOCKER_HUB == 'true'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r tag; do
+            [ -z "$tag" ] || docker push "$tag"
+          done <<< "$TAGS"
+
 
   # Attach the contract to the release as `openapi.json`, so consumers (the
   # frontend's `api:generate`) can fetch
   #   https://github.com/<owner>/<repo>/releases/download/<tag>/openapi.json
   # Separate job on purpose: it is the only one that needs write access to the
-  # repository (contents: write, scoped to this job), and it is independent of
-  # the image publish jobs, so a failure here never blocks an image.
+  # repository (contents: write, scoped to this job), and neither a failure here
+  # blocks the image nor a failed image push blocks the contract.
   attach-openapi-to-release:
     name: Attach openapi.json to the release
     needs:
       - build-and-test
+    if: ${{ !cancelled() && needs.build-and-test.outputs.build_passed == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -162,102 +274,11 @@ jobs:
             --clobber --repo "$GITHUB_REPOSITORY"
 
 
-  # Verify secrets before attempting Docker Hub push
-  check-secrets-dhr:
-    name: Check if Docker Hub registry information was set on secrets
-    needs:
-      - build-and-test
-    runs-on: ubuntu-latest
-    outputs:
-      is_have_secrets: ${{ steps.check_secret_job.outputs.is_have_secrets }}
-    steps:
-      - id: check_secret_job
-        run: |
-          if [[ "${{ vars.DOCKER_HUB_USERNAME }}" != "" && \
-                "${{ secrets.DOCKER_HUB_TOKEN }}" != "" ]]; \
-          then
-            echo "Secrets/Variables to use a container registry are configured in the repo"
-            echo "is_have_secrets=true" >> $GITHUB_OUTPUT
-          else
-            echo "Secrets/Variables to use a container registry were not configured in the repo"
-            echo "is_have_secrets=false" >> $GITHUB_OUTPUT
-          fi
-
-
-  push-alpine-image-dhr:
-    name: Build and push Docker Alpine image
-    needs:
-      - check-secrets-dhr
-    if: needs.check-secrets-dhr.outputs.is_have_secrets == 'true'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out the repo
-        uses: actions/checkout@v6
-
-      - name: Push to docker repository
-        run: echo "Pushing to Docker repository ${{ env.DOCKER_HUB_REPOSITORY }}"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Login to Docker Hub
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ env.DOCKER_HUB_REGISTRY }}
-          username: ${{ vars.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
-
-      - name: Docker metadata (Alpine)
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.DOCKER_HUB_REPOSITORY }}
-          flavor: |
-            latest=false
-          tags: |
-            # docker/metadata-action tag extractors read from github.ref by
-            # DEFAULT — including type=ref,event=tag AND type=semver. On a
-            # `release: published` trigger github.ref is `refs/heads/main`
-            # (the release's target branch), NOT `refs/tags/<version>`, so
-            # both extractors match nothing and emit no versioned tag.
-            #
-            # Fix: use type=raw with value read explicitly from
-            # github.event.release.tag_name, which is the release name (e.g.
-            # "0.0.035") on the release event payload.
-            type=raw,value=${{ github.event.release.tag_name }},suffix=-alpine
-            type=raw,value=alpine,enable=${{ !github.event.release.prerelease }}
-            # Alpine is the only published flavor, so it also owns `latest`.
-            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
-
-      - name: Build and Push Docker Alpine image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./docker/alpine.Dockerfile
-          # Compile from source inside the build. Without this, the build defaults
-          # to the last stage (from-prebuilt), which expects a JAR fed via
-          # build-contexts (used by ci.yaml) and ships an empty image on release.
-          target: runtime
-          platforms: linux/amd64
-          push: true
-          build-args: |
-            DEPLOY_VERSION=${{ github.event.release.tag_name }}
-            BUILD_VERSION=${{ github.event.release.tag_name }}
-            BUILD_DATE=${{ github.event.release.published_at }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # Releases must always compile from the checked-out source. A shared GHA
-          # layer cache once shipped a stale JAR (old code under a new tag), so we
-          # build from scratch here — releases are infrequent and correctness wins.
-          no-cache: true
-
-
   # push-debian-image-dhr:
   #   name: Build and push Docker Debian image
   #   needs:
-  #     - check-secrets-dhr
-  #   if: needs.check-secrets-dhr.outputs.is_have_secrets == 'true'
+  #     - build-and-test
+  #   if: vars.DOCKER_HUB_USERNAME != ''
   #   runs-on: ubuntu-latest
 
   #   steps:
