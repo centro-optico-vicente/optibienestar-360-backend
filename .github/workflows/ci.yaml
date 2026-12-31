@@ -108,7 +108,8 @@ jobs:
           PGPASSWORD: postgres
 
       - name: Build and Test
-        run: ./gradlew build --no-daemon --console=plain --warning-mode all --stacktrace
+        # --continue: a failure in `test` must not hide the results of `postgresTest`.
+        run: ./gradlew build --continue --no-daemon --console=plain --warning-mode all --stacktrace
         env:
           SPRING_PROFILES_ACTIVE: dev
           DATABASE_HOST: localhost

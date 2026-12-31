@@ -1,5 +1,7 @@
 package com.fenixcore.optibienestar360;
 
+import com.fenixcore.optibienestar360.support.PostgresSpringBootTest;
+
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -9,8 +11,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -29,8 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * services.postgres) so `./gradlew build` on a machine without a local Postgres
  * running doesn't break on this test specifically.
  */
-@SpringBootTest
-@ActiveProfiles("dev")
+@PostgresSpringBootTest
 class FlywayMigrationIT {
 
     @Autowired

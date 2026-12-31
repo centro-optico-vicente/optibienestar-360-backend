@@ -6,14 +6,13 @@ import com.fenixcore.optibienestar360.modules.scheduling.entity.ScheduledJobRun.
 import com.fenixcore.optibienestar360.modules.scheduling.entity.ScheduledJobRun.TriggerSource;
 import com.fenixcore.optibienestar360.modules.scheduling.repository.ScheduledJobRepository;
 import com.fenixcore.optibienestar360.modules.scheduling.repository.ScheduledJobRunRepository;
+import com.fenixcore.optibienestar360.support.PostgresSpringBootTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -22,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,8 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * duration, finished runs and runs with a recent heartbeat are untouched, and the job's concurrency
  * gate opens again. Same skip-if-unreachable pattern as {@code LinkStatusIT}.
  */
-@SpringBootTest
-@ActiveProfiles("dev")
+@PostgresSpringBootTest
 class OrphanedJobRunRecoveryIT {
 
     @Autowired private ScheduledJobRepository jobRepository;
@@ -42,6 +41,7 @@ class OrphanedJobRunRecoveryIT {
     private static final long STALE_SECONDS = 180;
 
     private final List<Long> created = new ArrayList<>();
+    private final List<Long> createdJobs = new ArrayList<>();
 
     @BeforeAll
     static void assumePostgresReachable() {
@@ -60,10 +60,24 @@ class OrphanedJobRunRecoveryIT {
     @AfterEach
     void cleanUp() {
         runRepository.deleteAllById(created);
+        jobRepository.deleteAllById(createdJobs);
     }
 
-    private ScheduledJob seededJob() {
-        return jobRepository.findByCode("FETCH_EXCHANGE_RATES").orElseThrow();
+    /**
+     * A job of its own, disabled so the registry never arms it. The seeded jobs are no good here:
+     * on a fresh database the app fires them all right after startup, so one of them may really be
+     * running while a test asserts that it is not.
+     */
+    private ScheduledJob ownJob() {
+        ScheduledJob job = new ScheduledJob();
+        job.setCode("ORPHAN_IT_" + UUID.randomUUID());
+        job.setDisplayName("Orphaned run recovery IT");
+        job.setCronExpression("0 0 0 1 1 *");
+        job.setEnabled(false);
+        job.setStatus(ScheduledJob.JobStatus.DISABLED.name());
+        ScheduledJob saved = jobRepository.save(job);
+        createdJobs.add(saved.getId());
+        return saved;
     }
 
     private ScheduledJobRun save(ScheduledJob job, Outcome outcome, Instant startedAt) {
@@ -83,7 +97,7 @@ class OrphanedJobRunRecoveryIT {
 
     @Test
     void anOrphanedRunIsClosedAsFailedAndUnblocksItsJob() {
-        ScheduledJob job = seededJob();
+        ScheduledJob job = ownJob();
         Instant startedAt = Instant.now().minus(Duration.ofHours(1));
         ScheduledJobRun orphan = save(job, Outcome.RUNNING, startedAt);
         assertThat(runRepository.hasRunningFor(job.getId())).isTrue();
@@ -101,7 +115,7 @@ class OrphanedJobRunRecoveryIT {
 
     @Test
     void aLongRunWithARecentHeartbeatIsLeftRunning() {
-        ScheduledJobRun live = save(seededJob(), Outcome.RUNNING, Instant.now().minus(Duration.ofHours(1)));
+        ScheduledJobRun live = save(ownJob(), Outcome.RUNNING, Instant.now().minus(Duration.ofHours(1)));
 
         assertThat(runRepository.touchHeartbeat(List.of(live.getId()))).isEqualTo(1);
         runRepository.failStaleRunning(STALE_SECONDS, "Interrupted");
@@ -111,7 +125,7 @@ class OrphanedJobRunRecoveryIT {
 
     @Test
     void theSameFireCannotBeClaimedTwice() {
-        ScheduledJob job = seededJob();
+        ScheduledJob job = ownJob();
         Instant fireAt = Instant.parse("2020-01-01T07:00:00Z");
         ScheduledJobRun first = save(job, Outcome.SUCCESS, fireAt);
         first.setScheduledFireAt(fireAt);
@@ -125,7 +139,7 @@ class OrphanedJobRunRecoveryIT {
 
     @Test
     void finishedRunsAreLeftUntouched() {
-        ScheduledJob job = seededJob();
+        ScheduledJob job = ownJob();
         ScheduledJobRun done = save(job, Outcome.SUCCESS, Instant.now().minus(Duration.ofMinutes(5)));
 
         runRepository.failStaleRunning(STALE_SECONDS, "Interrupted");
