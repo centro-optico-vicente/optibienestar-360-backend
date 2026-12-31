@@ -5793,6 +5793,8 @@ CREATE TABLE app.scheduled_job_runs (
     created_by uuid,
     updated_by uuid,
     attempt_count integer DEFAULT 1 NOT NULL,
+    scheduled_fire_at timestamp with time zone,
+    heartbeat_at timestamp with time zone,
     CONSTRAINT chk_runs_finished_after_started CHECK (((finished_at IS NULL) OR (finished_at >= started_at))),
     CONSTRAINT chk_runs_manual_has_user CHECK ((((triggered_by)::text <> 'MANUAL'::text) OR (triggered_by_user_uuid IS NOT NULL))),
     CONSTRAINT chk_runs_terminal_has_finished_at CHECK ((((outcome)::text = 'RUNNING'::text) OR (finished_at IS NOT NULL))),
@@ -5800,6 +5802,18 @@ CREATE TABLE app.scheduled_job_runs (
     CONSTRAINT scheduled_job_runs_triggered_by_check CHECK (((triggered_by)::text = ANY ((ARRAY['SCHEDULED'::character varying, 'MANUAL'::character varying, 'STARTUP'::character varying])::text[])))
 )
 WITH (fillfactor='90');
+
+--
+-- Name: COLUMN scheduled_job_runs.scheduled_fire_at; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.scheduled_job_runs.scheduled_fire_at IS 'Instante del cron al que corresponde la ejecución; único por tarea para que un solo backend la tome. NULL en ejecuciones manuales y de arranque';
+
+--
+-- Name: COLUMN scheduled_job_runs.heartbeat_at; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.scheduled_job_runs.heartbeat_at IS 'Última señal de vida del backend que ejecuta la tarea; si envejece con la ejecución en RUNNING, se considera huérfana';
 
 --
 -- Name: scheduled_job_runs_scheduled_job_runs_id_seq; Type: SEQUENCE; Schema: app; Owner: -
@@ -10282,6 +10296,12 @@ CREATE UNIQUE INDEX uq_payer_bank_accounts_identity ON app.payer_bank_accounts U
 CREATE UNIQUE INDEX uq_payment_credit_claims_one_open ON app.payment_credit_claims USING btree (payment_id) WHERE ((claim_status)::text = 'OPEN'::text);
 
 --
+-- Name: uq_person_credit_entries_applied_charge; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_person_credit_entries_applied_charge ON app.person_credit_entries USING btree (charge_id) WHERE (((entry_type)::text = 'APPLIED'::text) AND (charge_id IS NOT NULL) AND is_active);
+
+--
 -- Name: uq_promoter_bonus_awards_cut; Type: INDEX; Schema: app; Owner: -
 --
 
@@ -10292,6 +10312,12 @@ CREATE UNIQUE INDEX uq_promoter_bonus_awards_cut ON app.promoter_bonus_awards US
 --
 
 CREATE UNIQUE INDEX uq_promoter_payout_accounts_default ON app.promoter_payout_accounts USING btree (promoter_id) WHERE (is_default AND is_active);
+
+--
+-- Name: uq_scheduled_job_runs_fire; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_scheduled_job_runs_fire ON app.scheduled_job_runs USING btree (scheduled_job_id, scheduled_fire_at) WHERE (scheduled_fire_at IS NOT NULL);
 
 --
 -- Name: uq_terms_acceptances_user_version; Type: INDEX; Schema: app; Owner: -

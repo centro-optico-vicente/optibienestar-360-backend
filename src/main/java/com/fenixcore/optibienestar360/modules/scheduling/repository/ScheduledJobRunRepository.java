@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,12 +44,25 @@ public interface ScheduledJobRunRepository extends JpaRepository<ScheduledJobRun
         return existsByScheduledJobIdAndOutcome(scheduledJobId, Outcome.RUNNING.name());
     }
 
+    /** Whether some instance already claimed this cron instant, whatever became of the run. */
+    boolean existsByScheduledJobIdAndScheduledFireAt(Long scheduledJobId, Instant scheduledFireAt);
+
+    /** Signs of life for the runs the calling instance is executing. Uses the database clock, like {@link #failStaleRunning}. */
+    @Modifying
+    @Transactional
+    @Query(value = """
+            UPDATE scheduled_job_runs
+               SET heartbeat_at = now()
+             WHERE scheduled_job_runs_id IN (:ids)
+               AND outcome = 'RUNNING'
+            """, nativeQuery = true)
+    int touchHeartbeat(@Param("ids") Collection<Long> ids);
+
     /**
-     * Closes every {@code RUNNING} row as {@code FAILED}. Only safe at startup
-     * of the single scheduler replica: a run row that is still {@code RUNNING}
-     * before this JVM has fired anything was left behind by a process that
-     * died mid-run (e.g. an OOM kill), and it would otherwise block its job
-     * forever through {@link #hasRunningFor}.
+     * Closes as {@code FAILED} the {@code RUNNING} rows without a recent
+     * heartbeat: their process died mid-run (e.g. an OOM kill) and they would
+     * otherwise block their job forever through {@link #hasRunningFor}. Runs
+     * of other live instances keep beating and are left alone.
      *
      * @return number of orphaned runs closed
      */
@@ -57,11 +71,12 @@ public interface ScheduledJobRunRepository extends JpaRepository<ScheduledJobRun
     @Query(value = """
             UPDATE scheduled_job_runs
                SET outcome = 'FAILED',
-                   finished_at = :now,
-                   duration_ms = GREATEST(0, (EXTRACT(EPOCH FROM (CAST(:now AS timestamptz) - started_at)) * 1000)::bigint),
+                   finished_at = GREATEST(started_at, now()),
+                   duration_ms = GREATEST(0, (EXTRACT(EPOCH FROM (now() - started_at)) * 1000)::bigint),
                    error_message = :message,
-                   updated_at = :now
+                   updated_at = now()
              WHERE outcome = 'RUNNING'
+               AND COALESCE(heartbeat_at, started_at) < now() - make_interval(secs => :staleSeconds)
             """, nativeQuery = true)
-    int failAllRunning(@Param("now") Instant now, @Param("message") String message);
+    int failStaleRunning(@Param("staleSeconds") long staleSeconds, @Param("message") String message);
 }
