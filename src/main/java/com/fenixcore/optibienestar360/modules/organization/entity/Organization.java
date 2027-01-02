@@ -155,4 +155,12 @@ public class Organization extends BaseEntity {
     /** Minimum members before the number is shown; below it the card shows a generic text. */
     @Column(name = "members_counter_min", nullable = false)
     private int membersCounterMin = 20;
+
+    /**
+     * Which fee types manual subsidies discount (V268, hub ADR 0041 §1).
+     * Referral-reward subsidies ignore it. Defaults {@code DISABLED}.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subsidy_mode", length = 30, nullable = false)
+    private SubsidyMode subsidyMode = SubsidyMode.DISABLED;
 }

@@ -11,6 +11,7 @@ import com.fenixcore.optibienestar360.modules.organization.dto.OrganizationUpdat
 import com.fenixcore.optibienestar360.modules.organization.dto.PublicOrganizationContactDto;
 import com.fenixcore.optibienestar360.modules.organization.dto.PublicOrganizationDto;
 import com.fenixcore.optibienestar360.modules.organization.entity.Organization;
+import com.fenixcore.optibienestar360.modules.organization.entity.SubsidyMode;
 import com.fenixcore.optibienestar360.modules.organization.repository.OrganizationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -108,6 +109,10 @@ public class OrganizationService {
         org.setEmail(blankToNull(req.email()));
         org.setPhones(blankToNull(req.phones()));
         org.setPublicIdentityVisible(req.publicIdentityVisible());
+        SubsidyMode subsidyMode = SubsidyMode.parse(req.subsidyMode());
+        if (subsidyMode != null) {
+            org.setSubsidyMode(subsidyMode);
+        }
         applyPublicCounters(org, req);
         applySignatory(org, req);
         return toDto(repository.save(org));
@@ -150,7 +155,8 @@ public class OrganizationService {
                 o.getAlliesCounterMode(),
                 o.getAlliesCounterMin(),
                 o.getMembersCounterMode(),
-                o.getMembersCounterMin());
+                o.getMembersCounterMin(),
+                o.getSubsidyMode() != null ? o.getSubsidyMode().name() : null);
     }
 
     /** Public login counters (V265, hub ADR 0042): {@code null} leaves each setting unchanged. */

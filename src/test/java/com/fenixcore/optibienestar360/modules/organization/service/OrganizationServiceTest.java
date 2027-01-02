@@ -9,6 +9,7 @@ import com.fenixcore.optibienestar360.modules.organization.dto.PublicOrganizatio
 import com.fenixcore.optibienestar360.modules.organization.entity.AlliesCounterMode;
 import com.fenixcore.optibienestar360.modules.organization.entity.MembersCounterMode;
 import com.fenixcore.optibienestar360.modules.organization.entity.Organization;
+import com.fenixcore.optibienestar360.modules.organization.entity.SubsidyMode;
 import com.fenixcore.optibienestar360.modules.organization.repository.OrganizationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -86,7 +87,7 @@ class OrganizationServiceTest {
         when(repository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
 
         OrganizationDto result = service().updateMine(
-                new OrganizationUpdateRequest("Nuevo nombre", "Nuevo nombre legal", "J-99999999-0", "logo.png", null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null));
+                new OrganizationUpdateRequest("Nuevo nombre", "Nuevo nombre legal", "J-99999999-0", "logo.png", null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null));
 
         assertThat(result.name()).isEqualTo("Nuevo nombre");
         assertThat(result.legalName()).isEqualTo("Nuevo nombre legal");
@@ -104,7 +105,7 @@ class OrganizationServiceTest {
 
         OrganizationDto filled = service().updateMine(
                 new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false,
-                        null, null, null, null, null, null, " Ana Gómez ", "V", " 12345678 ", " Gerente general ", false, null, null, null, null));
+                        null, null, null, null, null, null, " Ana Gómez ", "V", " 12345678 ", " Gerente general ", false, null, null, null, null, null));
 
         assertThat(filled.signatoryName()).isEqualTo("Ana Gómez");
         assertThat(filled.signatoryDocumentType()).isEqualTo("V");
@@ -113,7 +114,7 @@ class OrganizationServiceTest {
 
         OrganizationDto cleared = service().updateMine(
                 new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false,
-                        null, null, null, null, null, null, "  ", " ", "", " ", false, null, null, null, null));
+                        null, null, null, null, null, null, "  ", " ", "", " ", false, null, null, null, null, null));
 
         assertThat(cleared.signatoryName()).isNull();
         assertThat(cleared.signatoryDocumentType()).isNull();
@@ -129,7 +130,7 @@ class OrganizationServiceTest {
 
         assertThatThrownBy(() -> service().updateMine(
                 new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false,
-                        null, null, null, null, null, null, null, "V", null, null, false, null, null, null, null)))
+                        null, null, null, null, null, null, null, "V", null, null, false, null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("organization.signatory_document.incomplete");
     }
@@ -144,7 +145,7 @@ class OrganizationServiceTest {
         OrganizationDto result = service().updateMine(
                 new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false,
                         null, null, null, " Av. 30 con Calle 21, Acarigua ", "planoptibienestar360@gmail.com", "  ",
-                        null, null, null, null, false, null, null, null, null));
+                        null, null, null, null, false, null, null, null, null, null));
 
         assertThat(result.address()).isEqualTo("Av. 30 con Calle 21, Acarigua");
         assertThat(result.email()).isEqualTo("planoptibienestar360@gmail.com");
@@ -159,7 +160,7 @@ class OrganizationServiceTest {
         when(repository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
 
         OrganizationDto result = service().updateMine(
-                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null));
+                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null));
 
         assertThat(result.autoApproveCommissions()).isTrue();
     }
@@ -177,7 +178,7 @@ class OrganizationServiceTest {
         when(currencyRepository.findByUuid(eurUuid)).thenReturn(Optional.of(eur));
 
         OrganizationDto result = service().updateMine(
-                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, eurUuid, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null));
+                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, eurUuid, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null));
 
         assertThat(result.officialCurrency().code()).isEqualTo("EUR");
         assertThat(result.referenceCurrency().code()).isEqualTo("USD"); // untouched
@@ -193,7 +194,7 @@ class OrganizationServiceTest {
         when(currencyRepository.findByUuid(bogus)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service().updateMine(
-                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, bogus, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null)))
+                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, bogus, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("organization.currency.not_found");
     }
@@ -251,12 +252,45 @@ class OrganizationServiceTest {
     }
 
     @Test
+    void updateMineSetsTheSubsidyModeAndKeepsItWhenOmitted() {
+        Organization org = organization(null, null);
+        when(repository.findSingleton()).thenReturn(org);
+        when(repository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrganizationDto set = service().updateMine(
+                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, "MONTHLY_AND_INSCRIPTION"));
+        assertThat(set.subsidyMode()).isEqualTo("MONTHLY_AND_INSCRIPTION");
+        assertThat(org.getSubsidyMode()).isEqualTo(SubsidyMode.MONTHLY_AND_INSCRIPTION);
+
+        OrganizationDto kept = service().updateMine(
+                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null));
+        assertThat(kept.subsidyMode()).isEqualTo("MONTHLY_AND_INSCRIPTION");
+    }
+
+    @Test
+    void updateMineRejectsAnUnknownSubsidyMode() {
+        when(repository.findSingleton()).thenReturn(organization(null, null));
+
+        assertThatThrownBy(() -> service().updateMine(
+                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, "SOMETIMES")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("organization.subsidy_mode.invalid");
+    }
+
+    @Test
+    void newOrganizationDefaultsToDisabledSubsidies() {
+        when(repository.findSingleton()).thenReturn(organization(null, null));
+
+        assertThat(service().getMine().subsidyMode()).isEqualTo("DISABLED");
+    }
+
+    @Test
     void updateMineStoresThePublicIdentityFlag() {
         when(repository.findSingleton()).thenReturn(organization(null, null));
         when(repository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
 
         OrganizationDto result = service().updateMine(
-                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null));
+                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null));
 
         assertThat(result.publicIdentityVisible()).isTrue();
     }
@@ -268,7 +302,7 @@ class OrganizationServiceTest {
 
         OrganizationDto result = service().updateMine(
                 new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, false,
-                        AlliesCounterMode.PROFESSIONAL, 5, MembersCounterMode.MEMBERS_AND_BENEFICIARIES, 50));
+                        AlliesCounterMode.PROFESSIONAL, 5, MembersCounterMode.MEMBERS_AND_BENEFICIARIES, 50, null));
 
         assertThat(result.alliesCounterMode()).isEqualTo(AlliesCounterMode.PROFESSIONAL);
         assertThat(result.alliesCounterMin()).isEqualTo(5);
@@ -287,7 +321,7 @@ class OrganizationServiceTest {
         when(repository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
 
         OrganizationDto result = service().updateMine(
-                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null));
+                new OrganizationUpdateRequest("OptiBienestar 360", null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null));
 
         assertThat(result.alliesCounterMode()).isEqualTo(AlliesCounterMode.HIDDEN);
         assertThat(result.alliesCounterMin()).isEqualTo(7);

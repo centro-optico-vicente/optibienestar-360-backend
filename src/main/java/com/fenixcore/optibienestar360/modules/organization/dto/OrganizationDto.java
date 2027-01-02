@@ -40,5 +40,7 @@ public record OrganizationDto(
         @Display(Display.Kind.ENUM) AlliesCounterMode alliesCounterMode,
         int alliesCounterMin,
         @Display(Display.Kind.ENUM) MembersCounterMode membersCounterMode,
-        int membersCounterMin
+        int membersCounterMin,
+        /** Manual-subsidy mode (hub ADR 0041 §1): DISABLED | MONTHLY | INSCRIPTION | MONTHLY_AND_INSCRIPTION. */
+        @Display(value = Display.Kind.ENUM, enumScope = "organization.subsidy_mode") String subsidyMode
 ) {}

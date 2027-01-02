@@ -1883,6 +1883,7 @@ COPY app.flyway_schema_history (installed_rank, version, description, type, scri
 255	265	organization public login counters	SQL	V265__organization_public_login_counters.sql	-1411540337	snapshot	2026-01-01 00:00:00	0	t
 256	266	advisor self registration	SQL	V266__advisor_self_registration.sql	1671994361	snapshot	2026-01-01 00:00:00	0	t
 257	267	scheduled job run claims	SQL	V267__scheduled_job_run_claims.sql	-843082366	snapshot	2026-01-01 00:00:00	0	t
+258	268	organization subsidy mode	SQL	V268__organization_subsidy_mode.sql	-170280547	snapshot	2026-01-01 00:00:00	0	t
 \.
 
 ALTER TABLE app.flyway_schema_history ENABLE TRIGGER ALL;
@@ -2035,8 +2036,8 @@ ALTER TABLE app.onboarding_policies ENABLE TRIGGER ALL;
 
 ALTER TABLE app.organizations DISABLE TRIGGER ALL;
 
-COPY app.organizations (organizations_id, uuid, name, legal_name, tax_identifier, logo_key, official_currency_id, reference_currency_id, is_active, status, created_at, updated_at, created_by, updated_by, whatsapp, instagram, facebook, auto_approve_commissions, registry_state, signing_city, service_area, address, email, phones, signatory_name, signatory_document_type, signatory_document_number, signatory_position, public_identity_visible, allies_counter_mode, allies_counter_min, members_counter_mode, members_counter_min) FROM stdin;
-1	9b43c770-6820-1de6-9cce-0f4c0f86f0c9	OptiBienestar 360	Centro Óptico Vicente	\N	\N	2	1	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N	\N	\N	\N	f	Portuguesa	Acarigua	eje Acarigua-Araure	Av. 30 con Calle 21, C.C. Ciudad Cristal, Planta Baja, Local N° 23, Acarigua, Edo. Portuguesa	planoptibienestar360@gmail.com	(+58)414-5738530, (+58)424-5984590	\N	\N	\N	\N	f	COMMERCIAL_AND_PROFESSIONAL	20	MEMBERS_AND_BENEFICIARIES	20
+COPY app.organizations (organizations_id, uuid, name, legal_name, tax_identifier, logo_key, official_currency_id, reference_currency_id, is_active, status, created_at, updated_at, created_by, updated_by, whatsapp, instagram, facebook, auto_approve_commissions, registry_state, signing_city, service_area, address, email, phones, signatory_name, signatory_document_type, signatory_document_number, signatory_position, public_identity_visible, allies_counter_mode, allies_counter_min, members_counter_mode, members_counter_min, subsidy_mode) FROM stdin;
+1	9b43c770-6820-1de6-9cce-0f4c0f86f0c9	OptiBienestar 360	Centro Óptico Vicente	\N	\N	2	1	t	ACTIVE	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N	\N	\N	\N	f	Portuguesa	Acarigua	eje Acarigua-Araure	Av. 30 con Calle 21, C.C. Ciudad Cristal, Planta Baja, Local N° 23, Acarigua, Edo. Portuguesa	planoptibienestar360@gmail.com	(+58)414-5738530, (+58)424-5984590	\N	\N	\N	\N	f	COMMERCIAL_AND_PROFESSIONAL	20	MEMBERS_AND_BENEFICIARIES	20	DISABLED
 \.
 
 ALTER TABLE app.organizations ENABLE TRIGGER ALL;
@@ -3941,7 +3942,7 @@ ALTER TABLE app.security_policies ENABLE TRIGGER ALL;
 
 ALTER TABLE app.subsidies DISABLE TRIGGER ALL;
 
-COPY app.subsidies (subsidies_id, uuid, member_id, monthly_percentage, inscription_percentage, max_exonerated_beneficiaries, reason, authorized_by, valid_from, valid_until, is_active, status, created_at, updated_at, created_by, updated_by) FROM stdin;
+COPY app.subsidies (subsidies_id, uuid, member_id, monthly_percentage, inscription_percentage, max_exonerated_beneficiaries, reason, authorized_by, valid_from, valid_until, is_active, status, created_at, updated_at, created_by, updated_by, origin) FROM stdin;
 \.
 
 ALTER TABLE app.subsidies ENABLE TRIGGER ALL;
