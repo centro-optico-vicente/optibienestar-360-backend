@@ -10,11 +10,21 @@
 --   ... psql -v commit=1 -v allow_collateral=1 ... → also COMMIT when the
 --       cascade reaches core rows that carry no demo tag (see below).
 --
+--   ... psql -v quarter=1 ...                      → work on the demo quarter loaded by
+--       demo-quarter-seed.sql instead of the V247 users. Combines with the options above.
+--   -v refresh=1 is only for piping this file together with demo-quarter-seed.sql: same
+--       as quarter=1, but leaves the transaction open for the seed to finish.
+--
 -- What counts as demo (the tags V247 puts on every row):
 --   - users / persons / allies / promoters with an e-mail ending in
 --     @optibienestar360.centroopticovicente.com
 --   - persons with document V-96000001 .. V-96000013
 --   - promoter referral code DEMO-ASESOR, product codes DEMO-*
+--
+-- With -v quarter=1 (the tags of demo-quarter-seed.sql):
+--   - e-mails ending in @demoq.optibienestar.test
+--   - persons with document V-97100001 .. V-97100012 and V-98200001 .. V-98200040
+--   - promoter referral codes DEMOQ-*, product codes DEMOQ-*, campaigns "DEMOQ *"
 --
 -- How the cascade works. Starting from the tagged rows, it follows every
 -- foreign key in schema `app` (read from pg_constraint, so new tables are
@@ -45,6 +55,9 @@
 
 \set ON_ERROR_STOP on
 SET search_path TO app, public;
+\if :{?refresh}
+  \set quarter 1
+\endif
 BEGIN;
 
 -- Rows to delete (seed = carries a demo tag) and columns to set to NULL.
@@ -54,6 +67,23 @@ CREATE TEMP TABLE to_null (tbl regclass, col name, rid tid, PRIMARY KEY (tbl, co
 CREATE TEMP TABLE doomed_uuid (u uuid PRIMARY KEY) ON COMMIT DROP;
 
 -- ---------- what is demo ----------
+\if :{?quarter}
+INSERT INTO doomed (tbl, rid, seed)
+SELECT 'users'::regclass, ctid, TRUE FROM users WHERE email LIKE '%@demoq.optibienestar.test'
+UNION
+SELECT 'persons'::regclass, ctid, TRUE FROM persons
+ WHERE (document_type = 'V' AND length(document_number) = 8
+        AND (document_number BETWEEN '97100001' AND '97100012' OR document_number BETWEEN '98200001' AND '98200040'))
+    OR email LIKE '%@demoq.optibienestar.test'
+UNION
+SELECT 'promoters'::regclass, ctid, TRUE FROM promoters WHERE referral_code LIKE 'DEMOQ-%'
+UNION
+SELECT 'allies'::regclass, ctid, TRUE FROM allies WHERE email LIKE '%@demoq.optibienestar.test'
+UNION
+SELECT 'products'::regclass, ctid, TRUE FROM products WHERE code LIKE 'DEMOQ-%'
+UNION
+SELECT 'campaigns'::regclass, ctid, TRUE FROM campaigns WHERE name LIKE 'DEMOQ %';
+\else
 INSERT INTO doomed (tbl, rid, seed)
 SELECT 'users'::regclass, ctid, TRUE FROM users
  WHERE email LIKE '%@optibienestar360.centroopticovicente.com'
@@ -75,13 +105,14 @@ SELECT 'allies'::regclass, ctid, TRUE FROM allies
                                          WHERE email LIKE '%@optibienestar360.centroopticovicente.com'))
 UNION
 SELECT 'products'::regclass, ctid, TRUE FROM products WHERE code LIKE 'DEMO-%';
+\endif
 
 -- ---------- cascade: collect every related row ----------
 DO $cascade$
 DECLARE
     -- Nullable attribution columns: the row may be real, it only points to a demo row.
     keep_cols text[] := ARRAY[
-        'members.promoter_id', 'payments.promoter_id', 'allies.captured_by_promoter_id',
+        'members.promoter_id', 'payments.promoter_id', 'payments.campaign_id', 'memberships.campaign_id', 'allies.captured_by_promoter_id',
         'promoters.supervisor_id', 'promoter_supervisor_assignments.from_supervisor_id',
         'promoter_supervisor_assignments.to_supervisor_id', 'member_promoter_assignments.from_promoter_id',
         'competitive_commission_manual_decisions.replaced_promoter_id', 'affiliation_requests.promoter_id',
@@ -252,9 +283,23 @@ END;
 $apply$;
 
 \echo '== Demo users left (should be none) =='
+\if :{?quarter}
+SELECT email, status FROM users WHERE email LIKE '%@demoq.optibienestar.test' ORDER BY email;
+\else
 SELECT email, status FROM users WHERE email LIKE '%@optibienestar360.centroopticovicente.com' ORDER BY email;
+\endif
 
-\if :{?commit}
+-- Refresh: demo-quarter-seed.sql continues in this same transaction and ends it. Collateral still stops it.
+\if :{?refresh}
+  \if :has_collateral
+    \if :{?allow_collateral}
+    \else
+ROLLBACK;
+\echo '== NOT REFRESHED: the cascade reaches untagged core rows (see "Collateral"). Review them and run again with -v allow_collateral=1. =='
+\quit
+    \endif
+  \endif
+\elif :{?commit}
   \if :has_collateral
     \if :{?allow_collateral}
 COMMIT;
