@@ -1,6 +1,8 @@
 # Estado actual del backend (snapshot)
 
-> **Actualizado:** 2026-10-24 — reescrito contra `origin/main` (`11d75da`, PR #337). Reemplaza el snapshot de bootstrap del 2026-05-31 y la nota de refresh parcial del 2026-10-08 (cierra el hallazgo H-E-1 de la [auditoría del hub 2026-09-23](https://github.com/fenix-core/centro-optico-vicente/blob/main/.ai/notes/2026-09-23_audit.md) y el B-19 / recomendación 5 de su anexo de backend).
+> **Actualizado:** 2027-01-01 — cifras recalculadas contra `origin/main` (`0365e233`, release 0.1.019) y cambios recientes; el resto de la tabla sigue como en el refresh anterior.
+>
+> **Refresh anterior:** 2026-10-24 — reescrito contra `origin/main` (`11d75da`, PR #337). Reemplaza el snapshot de bootstrap del 2026-05-31 y la nota de refresh parcial del 2026-10-08 (cierra el hallazgo H-E-1 de la [auditoría del hub 2026-09-23](https://github.com/fenix-core/centro-optico-vicente/blob/main/.ai/notes/2026-09-23_audit.md) y el B-19 / recomendación 5 de su anexo de backend).
 >
 > Qué existe HOY en `optibienestar-360-backend`. Actualizar al cierre de cada sesión productiva. **No duplicar aquí el avance por vertical** — la fuente de verdad son los checkboxes de [`../checklists/`](../checklists/) y el dashboard de [`../checklist.md`](../checklist.md).
 
@@ -9,10 +11,10 @@
 | Aspecto | Estado |
 |---|---|
 | Stack | ✅ Spring Boot 4.0.6 + Java 25 + Gradle 9.4.1, Jetty embebido ([ADR LOC-0001](../decisions/loc-0001-jetty-over-tomcat.md)) |
-| Código | ✅ ~850 archivos Java en `src/main/java`; ~97 clases `@RestController` |
+| Código | ✅ 1192 archivos Java en `src/main/java`; 138 clases `@RestController` |
 | Paquetes raíz | ✅ `core/` (audit, config, display, dto, entity, exception, jpa, util, validation, web) · `security/` (JWT + `PermissionResolver`) · `common/` (email, storage, system-info) · `modules/` |
-| Módulos de negocio (`modules/`) | ✅ 26: `affiliation`, `ally`, `auth`, `bank`, `benefit`, `campaign`, `card`, `catalog`, `contact`, `corporate`, `currency`, `document`, `exchangerate`, `member`, `membership`, `notification`, `organization`, `payment`, `person`, `promoter`, `promotion`, `scheduling`, `subsidy`, `system`, `terms`, `validator` |
-| Migraciones Flyway | ✅ 187 archivos `V*.sql`, última `V190__affiliation_requests.sql` (hay huecos de numeración, ver `git log` de cada migración). JPA en `validate` en todos los perfiles; nunca editar una migración aplicada |
+| Módulos de negocio (`modules/`) | ✅ 34: `advisorrequest`, `affiliation`, `ally`, `allyrequest`, `auth`, `bank`, `benefit`, `birthday`, `campaign`, `card`, `catalog`, `contact`, `corporate`, `currency`, `dashboard`, `document`, `exchangerate`, `media`, `member`, `membership`, `notification`, `onboarding`, `organization`, `patientaccess`, `payment`, `person`, `product`, `promoter`, `promotion`, `scheduling`, `subsidy`, `system`, `terms`, `validator` |
+| Migraciones Flyway | ✅ 259 archivos `V*.sql`, última `V269__subsidy_exceed_discount_cap_permission.sql` (hay huecos de numeración, ver `git log` de cada migración). JPA en `validate` en todos los perfiles; nunca editar una migración aplicada |
 | Persistencia | ✅ PostgreSQL 15, PK `{tabla}_id BIGINT` + `uuid` público ([ADR LOC-0005](../decisions/loc-0005-table-id-convention.md)), soft-delete ([LOC-0002](../decisions/loc-0002-soft-delete.md)), columnas de auditoría ([LOC-0003](../decisions/loc-0003-audit-columns.md)) |
 | Seguridad | ✅ JWT (access + refresh en Redis, `sid`), autorización por **permiso** granular vía `@PreAuthorize(hasAuthority)` — el JWT lleva permisos, no roles ([spec 05](../specs/05-roles-permissions.md)) |
 | Contrato JSON | ✅ camelCase + convención `_Display` ([hub ADR 0019](https://github.com/fenix-core/centro-optico-vicente/blob/main/.ai/decisions/0019-api-json-casing-contract.md), [hub ADR 0014](https://github.com/fenix-core/centro-optico-vicente/blob/main/.ai/decisions/0014-display-value-convention.md)) — ver [`api-conventions.md`](api-conventions.md) |
@@ -20,12 +22,12 @@
 | i18n | ✅ Bilingüe `es`/`en` (`messages*.properties`, plantillas de correo `_es`/`_en`) — [spec 14](../specs/14-i18n.md), vertical 11 al 100 % |
 | Multi-moneda | ✅ `currencies` / `exchange_rates` / `organizations` ([hub ADR 0015](https://github.com/fenix-core/centro-optico-vicente/blob/main/.ai/decisions/0015-multi-currency-exchange-rates.md)) |
 | Reportes | ✅ 4 reportes JasperReports (`resources/reports/*.jrxml`, `GenericDocumentController`) + persistencia `attached_files` / `report_audit_log` ([hub ADR 0020](https://github.com/fenix-core/centro-optico-vicente/blob/main/.ai/decisions/0020-reporting-engine-reality-amendment.md)). openhtmltopdf + fastexcel también en el classpath ([spec 15](../specs/15-reporting-documents.md)) |
-| Jobs programados | ✅ 15 implementaciones de `ScheduledJobRunner` sobre `scheduled_jobs` (módulo `scheduling`, CRUD admin en `AdminScheduledJobController`) |
+| Jobs programados | ✅ 22 implementaciones de `ScheduledJobRunner` sobre `scheduled_jobs`; cada disparo lo ejecuta una sola instancia (V267) (módulo `scheduling`, CRUD admin en `AdminScheduledJobController`) |
 | Cache | ✅ Spring Cache: `simple` en dev, Redis en prod; Caffeine disponible |
 | Storage | ✅ Spring Cloud AWS S3 → Cloudflare R2 (MinIO en dev) ([spec 08](../specs/08-storage-r2.md)) |
 | Correo | ✅ `EmailService` + plantillas Thymeleaf bilingües en `resources/templates/` |
 | API docs | ✅ springdoc: `/swagger-ui.html` (redirects de variantes `/swagger-ui*` → `/swagger-ui/index.html`), `/v3/api-docs`; expuestos según `SPRINGDOC_ENABLED` (default `true` en dev, `false` en prod; staging lo activa) |
-| Tests | ✅ ~117 clases `*Test` (unitarias, JUnit 5 + Mockito) + ~37 `*IT` (integración contra PostgreSQL). **No correr en local** — CI los corre |
+| Tests | ✅ 218 clases `*Test` (unitarias, JUnit 5 + Mockito) + 74 `*IT` (integración contra PostgreSQL). **No correr en local** — CI los corre |
 | CI/CD | ✅ `.github/workflows/ci.yaml` (`./gradlew build` con servicio `postgres:15-alpine`) + `publish.yaml` (imagen Docker con el JAR probado en el mismo job; requiere `target: from-prebuilt` + `build-contexts` + `no-cache` y verifica el SHA-256 antes del push) |
 | Docker | ✅ `docker/alpine.Dockerfile` + `docker/debian.Dockerfile` |
 | Arranque local | ✅ `start.sh` (perfil dev) — ver [playbook `local-build`](../playbooks/local-build.md) y `GUIA-DESARROLLO-LOCAL.md` |
@@ -52,6 +54,10 @@ git ls-tree -r --name-only origin/main src/test/java | grep -c 'IT\.java$'      
 
 ## Cambios recientes
 
+- **2027-01-01** — Release 0.1.019, desplegada en test. Subsidios por organización ([hub ADR 0041](https://github.com/centro-optico-vicente/centro-optico-vicente/blob/main/.ai/decisions/0041-organization-subsidy-mode.md)): modo y origen (#477, V268; incluye #479, descuento de inscripción) y tope de descuento del asesor (#478, V269). QA manual pendiente.
+- **2026-12-31** — Cada tarea programada corre una sola vez entre instancias (#488, V267); la imagen de release lleva el JAR ya probado (#489); tests en dos forks (#491); reglas de roles y permisos de reportes alineados (#485, #486).
+- **2026-11-26/28** — Contadores públicos del login (#482, V265), auto-registro de asesores con verificación (#483, V266) y tarjeta de cumpleaños según el rol (#484).
+- **2026-11-22** — Límite por IP del formulario de contacto (#475), retiro de los alias `/services` (#474) y validación del contenido de los archivos subidos (#473).
 - **2026-11-14** — Campañas con cupos (hub ADR 0038, V254–V257 y V260): descuento fijo o porcentual (#453), cierre configurable y tope compartido (#454), ciclo de vida del cupo `PENDING`→`CONFIRMED` con el job `CAMPAIGN_LIFECYCLE` cada hora (#455), vales de beneficios de aliados (#456) y conciliación del cupo con los pagos: plazo congelado con pago en revisión, confirmar/liberar a mano, reporte de inconsistencias, avisos y sección "Pagos" de la campaña (#460).
 - **2026-11-14** — Mensualidad en el carnet (V258, #458): `GET /v1/me/digital-card` devuelve `monthlyFee` + `currency_Code` para prellenar el pago del afiliado.
 - **2026-11-14** — Rol de inicio elegible (#447, #450, V251): `PUT /v1/me/default-role`; `RoleUserDto.isDefault`; quitar el rol limpia `default_role`.

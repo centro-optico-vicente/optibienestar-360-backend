@@ -17,7 +17,7 @@
 <!-- resumen-totales:start -->
 | Tareas | Hechas | Pendientes | % avance | Estado |
 |---|---|---|---|---|
-| 21 | 19 | 2 | 90% | 🟡 |
+| 25 | 22 | 3 | 88% | 🟡 |
 
 _Snapshot — recontar con `grep -c '^- \[x\]'`. Panorama global: [checklist.md](../checklist.md)._
 <!-- resumen-totales:end -->
@@ -33,7 +33,7 @@ _Snapshot — recontar con `grep -c '^- \[x\]'`. Panorama global: [checklist.md]
 
 - [x] [v2] [P0/C1] Permiso `SUBSIDY_APPROVE` — autoriza crear/revocar subsidios y exoneraciones. Asignado por defecto a ADMINISTRADOR + SYSTEM. _(V41, dominio nuevo `SUBSIDIES` `i-lucide-badge-percent`. **+ `SUBSIDY_VIEW_ALL`** (listar + log, admin) y **`SUBSIDY_VIEW_OWN`** (`/me`, AFILIADO+admin) para separar lectura de escritura.)_
 - [x] [v2] [P0/C1] Permiso `ALLOWS_DISCOUNT` — autoriza aplicar descuentos discrecionales a un pago puntual (distinto de subsidio recurrente). Asignado por defecto a ADMINISTRADOR + SYSTEM. _(V41, dominio SUBSIDIES.)_
-- [x] [v2] [P0/C1] **Decisión:** mantener `SUBSIDY_APPROVE` único para creación, revocación y modificación; no separar en `SUBSIDY_CREATE`/`SUBSIDY_REVOKE`. _(Honrada: los 3 endpoints de mutación usan `SUBSIDY_APPROVE`.)_
+- [x] [v2] [P0/C1] **Decisión:** mantener `SUBSIDY_APPROVE` único para creación, revocación y modificación; no separar en `SUBSIDY_CREATE`/`SUBSIDY_REVOKE`. _(**Reemplazada en V78**: los endpoints usan permisos por acción, `SUBSIDY_CREATE` / `SUBSIDY_UPDATE` / `SUBSIDY_DELETE`. Donde este archivo dice `SUBSIDY_APPROVE`, leer el permiso de la acción.)_
 
 ## Lógica de negocio
 
@@ -50,6 +50,15 @@ _Snapshot — recontar con `grep -c '^- \[x\]'`. Panorama global: [checklist.md]
 - [x] [v2] [P0/C2] `GET /v1/admin/subsidies?memberUuid=...` + RSQL — consulta con paginación. _(`SUBSIDY_VIEW_ALL`; filtro `memberUuid` + RSQL `filter` + free-text `q` sobre `reason`.)_
 - [x] [v2] [P0/C2] `GET /v1/admin/subsidies/{uuid}/log` — historial de auditoría del subsidio. _(`SUBSIDY_VIEW_ALL`.)_
 - [x] [v2] [P0/C2] `GET /v1/me/subsidies` — el titular ve sus subsidios activos (transparencia, no edición). _(`MySubsidiesController`, `SUBSIDY_VIEW_OWN`; resuelve el member por `user→person→member`, 404 `me.member.not_enrolled`.)_
+
+## Modo de subsidios por organización ([hub ADR 0041](https://github.com/centro-optico-vicente/centro-optico-vicente/blob/main/.ai/decisions/0041-organization-subsidy-mode.md))
+
+> Desplegado en test el 2027-01-01 (0.1.019).
+
+- [x] [P1/C3] Modo por organización y origen del subsidio: `organizations.subsidy_mode` (`DISABLED` / `MONTHLY` / `INSCRIPTION` / `MONTHLY_AND_INSCRIPTION`) gobierna solo los manuales; `subsidies.origin` (`MANUAL` / `REFERRAL_REWARD`) deja fuera del modo las recompensas por referido. `GET /v1/admin/subsidies/settings`. _(V268, [#477](https://github.com/centro-optico-vicente/optibienestar-360-backend/pull/477).)_
+- [x] [P1/C3] El porcentaje de inscripción descuenta el pago de inscripción; compite con la promoción y gana el mayor (empate: la promoción). La línea de un beneficiario no hereda el porcentaje del titular. _([#479](https://github.com/centro-optico-vicente/optibienestar-360-backend/pull/479), entró en `main` con el squash de #477.)_
+- [x] [P1/C2] Tope de descuento del asesor en cada porcentaje; con `SUBSIDY_EXCEED_DISCOUNT_CAP` se supera enviando `acknowledgeCapExceeded: true`, y queda en la bitácora. _(V269, [#478](https://github.com/centro-optico-vicente/optibienestar-360-backend/pull/478).)_
+- [ ] [P1/C2] QA manual en test: los cuatro modos, recompensa por referido, inscripción contra promoción, y asesor con y sin permiso para superar el tope.
 
 ## Descuentos puntuales (permiso `ALLOWS_DISCOUNT`)
 

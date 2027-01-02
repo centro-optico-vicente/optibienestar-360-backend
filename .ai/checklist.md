@@ -74,7 +74,7 @@
 | # | Vertical | Archivo | Tareas | Hechas | Pendientes | % avance | Estado |
 |---|---|---|---|---|---|---|---|
 | 11 | Internacionalización (i18n) — `es` + `en`, locale híbrido (JWT > header > es-VE) | [vertical-11](checklists/vertical-11-i18n.md) | 42 | 42 | 0 | 100% | ✅ Completa |
-| 12 | **[v2]** Subsidios y Exoneraciones | [vertical-12](checklists/vertical-12-subsidios-y-exoneraciones.md) | 21 | 19 | 2 | 90% | 🟡 |
+| 12 | **[v2]** Subsidios y Exoneraciones | [vertical-12](checklists/vertical-12-subsidios-y-exoneraciones.md) | 25 | 22 | 3 | 88% | 🟡 |
 
 ---
 
