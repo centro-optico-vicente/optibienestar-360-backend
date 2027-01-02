@@ -7,14 +7,13 @@ import com.fenixcore.optibienestar360.modules.notification.entity.UserNotificati
 import com.fenixcore.optibienestar360.modules.notification.entity.UserNotification.Severity;
 import com.fenixcore.optibienestar360.modules.notification.service.UserNotificationPublisher;
 import com.fenixcore.optibienestar360.modules.notification.service.UserNotificationService;
+import com.fenixcore.optibienestar360.support.PostgresSpringBootTest;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -36,8 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * two seeded users and a unique {@code type} per run, deleted afterwards. Same
  * real-Postgres, skip-if-unreachable pattern as {@code LoginAuditIT}.
  */
-@SpringBootTest
-@ActiveProfiles("dev")
+@PostgresSpringBootTest
 class UserNotificationInboxIT {
 
     @Autowired private UserNotificationPublisher publisher;

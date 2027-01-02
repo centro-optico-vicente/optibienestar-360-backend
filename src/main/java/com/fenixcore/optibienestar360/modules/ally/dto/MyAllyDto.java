@@ -17,7 +17,7 @@ import java.util.UUID;
  * fields the partner portal needs to render a picker and then act.
  *
  * <p>{@code uuid} is the <b>ally</b> UUID, not the pivot's — that is the
- * value {@code POST /v1/me/allies/benefit-usages} and {@code POST /v1/me/allies/services}
+ * value {@code POST /v1/me/allies/benefit-usages} and {@code POST /v1/me/allies/products}
  * expect as {@code allyUuid}, and having the portal read it straight off
  * this record is the whole point of the endpoint.</p>
  *
@@ -53,10 +53,4 @@ public record MyAllyDto(
         @Display(Display.Kind.BOOLEAN) boolean primary,
         @Display(Display.Kind.DATE) LocalDate joinedAt
 ) {
-
-    /** Copy with the onboarding flag, computed by the service (not a column). */
-    public MyAllyDto withHasApprovedOffers(boolean value) {
-        return new MyAllyDto(uuid, name, allyTypeNames, logoUrl, phone, segment, registrationStatus, rejectionReason,
-                value, allyRole, primary, joinedAt);
-    }
 }

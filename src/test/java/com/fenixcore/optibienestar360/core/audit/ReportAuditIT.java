@@ -3,14 +3,13 @@ package com.fenixcore.optibienestar360.core.audit;
 import com.fenixcore.optibienestar360.core.audit.dto.ReportAuditLogDto;
 import com.fenixcore.optibienestar360.core.audit.entity.ReportAuditLog;
 import com.fenixcore.optibienestar360.core.audit.repository.ReportAuditLogRepository;
+import com.fenixcore.optibienestar360.support.PostgresSpringBootTest;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -38,8 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code attachedFileId} stays {@code null} — that's the realistic path for
  * this environment, not a workaround.</p>
  */
-@SpringBootTest
-@ActiveProfiles("dev")
+@PostgresSpringBootTest
 class ReportAuditIT {
 
     @Autowired

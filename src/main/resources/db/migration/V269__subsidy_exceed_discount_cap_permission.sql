@@ -1,7 +1,7 @@
 SET search_path TO app, public;
 
 -- ============================================================================
--- V263: SUBSIDY_EXCEED_DISCOUNT_CAP (hub ADR 0041 §5). An advisor (promoter)
+-- V269: SUBSIDY_EXCEED_DISCOUNT_CAP (hub ADR 0041 §5). An advisor (promoter)
 -- creating or editing a subsidy is bound by their discount-authority cap
 -- (DiscountAuthority: the most restrictive of rank and type max_discount_pct,
 -- 0 % when neither is set). This permission lets them go past it, up to 100 %,
@@ -34,6 +34,6 @@ ON CONFLICT (role_id, permission_id) DO NOTHING;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'SUBSIDY_EXCEED_DISCOUNT_CAP') THEN
-        RAISE EXCEPTION 'V263: SUBSIDY_EXCEED_DISCOUNT_CAP was not created (SUBSIDIES domain missing?)';
+        RAISE EXCEPTION 'V269: SUBSIDY_EXCEED_DISCOUNT_CAP was not created (SUBSIDIES domain missing?)';
     END IF;
 END $$;

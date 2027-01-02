@@ -88,7 +88,7 @@ public class Subsidy extends BaseEntity {
     private LocalDate validUntil;
 
     /**
-     * Who created the subsidy (V262, hub ADR 0041 §2). The organization's
+     * Who created the subsidy (V268, hub ADR 0041 §2). The organization's
      * subsidy mode only governs {@link Origin#MANUAL}; referral rewards always apply.
      */
     @Enumerated(EnumType.STRING)
@@ -109,7 +109,7 @@ public class Subsidy extends BaseEntity {
         this.beneficiaries.add(row);
     }
 
-    /** {@code subsidies.origin} values (V262 CHECK {@code chk_subsidies_origin}). */
+    /** {@code subsidies.origin} values (V268 CHECK {@code chk_subsidies_origin}). */
     public enum Origin {
         /** Granted by a person through the admin screen. */
         MANUAL,

@@ -155,6 +155,23 @@ class DynamicScheduledJobsRegistryTest {
     }
 
     @Test
+    void task_passesTheCronInstantItWasFiredFor() {
+        when(taskScheduler.schedule(any(Runnable.class), any(Trigger.class))).thenAnswer(inv -> firstFuture);
+        ScheduledJob job = jobFixture("FIRE", "0 0 3 * * *", true, true);
+        when(jobRepository.findByCode("FIRE")).thenReturn(Optional.of(job));
+        registry.register(job);
+        ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
+        ArgumentCaptor<Trigger> trigger = ArgumentCaptor.forClass(Trigger.class);
+        verify(taskScheduler).schedule(task.capture(), trigger.capture());
+
+        java.time.Instant fireAt = trigger.getValue().nextExecution(new EmptyTriggerContext());
+        task.getValue().run();
+
+        assertThat(fireAt).isNotNull();
+        verify(executionService).runScheduled(job.getUuid(), fireAt);
+    }
+
+    @Test
     void onApplicationReady_triggersStartupCatchUp_forJobWithNoRunHistory() {
         ScheduledJob neverRun = jobFixture("FETCH_EXCHANGE_RATES", "0 0 * * * *", true, true);
         // lastRunAt left null — never executed.

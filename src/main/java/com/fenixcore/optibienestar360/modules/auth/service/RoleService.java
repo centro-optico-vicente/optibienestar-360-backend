@@ -286,8 +286,9 @@ public class RoleService {
      */
     @Transactional
     @Auditable(entity = "user_role", action = AuditAction.CREATE, uuidArgIndex = 0)
-    public void assignUser(UUID roleUuid, UUID userUuid) {
+    public void assignUser(UUID roleUuid, UUID userUuid, UUID actorUuid) {
         Role role = findRole(roleUuid);
+        requireMayChangeMembers(role, userUuid, actorUuid);
         User user = findUser(userUuid);
 
         UserRole userRole = userRoleRepository.findByUserIdAndRoleId(user.getId(), role.getId())
@@ -307,8 +308,9 @@ public class RoleService {
      */
     @Transactional
     @Auditable(entity = "user_role", action = AuditAction.DELETE, uuidArgIndex = 0)
-    public void removeUser(UUID roleUuid, UUID userUuid) {
+    public void removeUser(UUID roleUuid, UUID userUuid, UUID actorUuid) {
         Role role = findRole(roleUuid);
+        requireMayChangeMembers(role, userUuid, actorUuid);
         User user = findUser(userUuid);
 
         userRoleRepository.findByUserIdAndRoleId(user.getId(), role.getId())
@@ -320,6 +322,20 @@ public class RoleService {
         // A user can only sign in with a role they hold: drop it as their default.
         if (user.getDefaultRole() != null && role.getId().equals(user.getDefaultRole().getId())) {
             user.setDefaultRole(null);
+        }
+    }
+
+    /**
+     * Same rules as {@code UserService.updateUser}: nobody changes their own
+     * roles, and only a {@code SYSTEM} actor manages the members of the
+     * {@code SYSTEM} role.
+     */
+    private void requireMayChangeMembers(Role role, UUID userUuid, UUID actorUuid) {
+        if (userUuid.equals(actorUuid)) {
+            throw new IllegalArgumentException("user.self.cannot_change_own_roles");
+        }
+        if (RoleNames.SYSTEM.equals(role.getName()) && !isSystemActor(actorUuid)) {
+            throw new AccessDeniedException("user.system.role_not_assignable");
         }
     }
 

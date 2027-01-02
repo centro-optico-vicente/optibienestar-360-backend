@@ -1,6 +1,8 @@
 package com.fenixcore.optibienestar360.modules.promoter.repository;
 
 import com.fenixcore.optibienestar360.modules.promoter.entity.Promoter;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -16,6 +18,17 @@ public interface PromoterRepository extends JpaRepository<Promoter, Long>,
         JpaSpecificationExecutor<Promoter> {
 
     Optional<Promoter> findByUuid(UUID uuid);
+
+    /** Row lock for the advisor-request transitions (V266): a double click or two operators can't verify twice. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Promoter p WHERE p.uuid = :uuid")
+    Optional<Promoter> findForUpdateByUuid(@Param("uuid") UUID uuid);
+
+    /** The self-registered advisor row of a login, whatever its verification state. */
+    @Query("SELECT p FROM Promoter p WHERE p.user.uuid = :userUuid AND p.registrationChannel = "
+            + "com.fenixcore.optibienestar360.modules.promoter.entity.Promoter.RegistrationChannel.SELF_SERVICE "
+            + "ORDER BY p.createdAt DESC")
+    List<Promoter> findSelfRegisteredByUserUuid(@Param("userUuid") UUID userUuid);
 
     /** Current (as-of-now) direct subordinates via the live pointer — the fast path for {@code PromoterHierarchyService}. */
     List<Promoter> findBySupervisorId(Long supervisorId);

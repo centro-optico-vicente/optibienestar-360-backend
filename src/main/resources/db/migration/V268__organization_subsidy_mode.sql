@@ -1,7 +1,7 @@
 SET search_path TO app, public;
 
 -- ============================================================================
--- V262: per-organization subsidy mode and subsidy origin (hub ADR 0041 §1-§2).
+-- V268: per-organization subsidy mode and subsidy origin (hub ADR 0041 §1-§2).
 --
 -- 1. subsidies.origin — MANUAL (granted by a person through the admin screen)
 --    or REFERRAL_REWARD (created by ReferrerRewardService, hub ADR 0018 §7).

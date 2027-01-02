@@ -32,9 +32,9 @@ import java.util.Map;
  *       HTTP request waits for the runner before bailing to HTTP 202 +
  *       {@code runUuid} for polling. {@code 0} = always async; large
  *       values = effectively always sync.</li>
- *   <li>{@link #lockHeld} — soft mutex. Today informational (single replica);
- *       in a future multi-replica HA it'll be backed by
- *       {@code pg_try_advisory_lock(hashtext('scheduled_job:' || code))}.</li>
+ *   <li>{@link #lockHeld} — informational, for the admin list. The actual
+ *       mutual exclusion between backend instances is the claim made in
+ *       {@code JobExecutionService} under a lock on this row.</li>
  * </ul>
  */
 @Getter

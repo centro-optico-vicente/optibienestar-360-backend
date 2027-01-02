@@ -8,13 +8,12 @@ import com.fenixcore.optibienestar360.modules.catalog.dto.AllyTypeCreateRequest;
 import com.fenixcore.optibienestar360.modules.catalog.dto.AllyTypeDto;
 import com.fenixcore.optibienestar360.modules.catalog.dto.AllyTypeUpdateRequest;
 import com.fenixcore.optibienestar360.modules.catalog.service.AllyTypeService;
+import com.fenixcore.optibienestar360.support.PostgresSpringBootTest;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -49,8 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * instead (see {@link #cleanUp} for why the {@code ally_types} row itself is
  * left behind).</p>
  */
-@SpringBootTest
-@ActiveProfiles("dev")
+@PostgresSpringBootTest
 class DataChangeAuditIT {
 
     @Autowired

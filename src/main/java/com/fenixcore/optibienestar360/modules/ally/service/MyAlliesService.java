@@ -28,7 +28,7 @@ import java.util.Locale;
  *
  * <p>Without this the partner portal has no way to learn its own
  * {@code allyUuid}, which is a required field of
- * {@code POST /v1/me/allies/benefit-usages} and {@code POST /v1/me/allies/services} —
+ * {@code POST /v1/me/allies/benefit-usages} and {@code POST /v1/me/allies/products} —
  * the operator would have to supply it by hand.</p>
  */
 @Service
@@ -57,7 +57,7 @@ public class MyAlliesService {
         return allyUserRepository.findActiveByUserUuid(userUuid).stream()
                 .sorted(Comparator.comparing(AllyUser::isPrimary).reversed()
                         .thenComparing(au -> au.getAlly().getName(), String.CASE_INSENSITIVE_ORDER))
-                .map(au -> mapper.toMyAllyDto(au).withHasApprovedOffers(
+                .map(au -> mapper.toMyAllyDto(au,
                         allyProductRepository.existsByAllyIdAndReviewStatusAndActiveTrue(
                                 au.getAlly().getId(), AllyProduct.ReviewStatus.APPROVED)))
                 .toList();

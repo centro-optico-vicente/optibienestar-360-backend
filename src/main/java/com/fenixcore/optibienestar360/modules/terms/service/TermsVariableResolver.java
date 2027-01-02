@@ -234,7 +234,8 @@ public class TermsVariableResolver {
     public Map<String, String> forAdvisor(Promoter advisor) {
         Map<String, String> values = new HashMap<>();
         Person person = advisor.getPerson();
-        put(values, "advisor.code", advisor.getReferralCode());
+        // A self-registered advisor awaiting verification (V266) only has an undisclosed placeholder code.
+        put(values, "advisor.code", advisor.isApproved() ? advisor.getReferralCode() : null);
         put(values, "advisor.fullName", advisorName(advisor));
         put(values, "advisor.document",
                 person == null ? null : document(person.getDocumentType(), person.getDocumentNumber()));

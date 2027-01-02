@@ -124,14 +124,14 @@ class AdminRoleUsersControllerIT {
     void anonymous_assign_is401() throws Exception {
         mockMvc.perform(postAssign(UUID.randomUUID(), UUID.randomUUID()))
                 .andExpect(status().isUnauthorized());
-        verify(roleService, never()).assignUser(any(), any());
+        verify(roleService, never()).assignUser(any(), any(), any());
     }
 
     @Test
     void assign_withoutRoleUserCreate_is403() throws Exception {
         mockMvc.perform(postAssign(UUID.randomUUID(), UUID.randomUUID()).with(actorWith("USER_VIEW_ALL")))
                 .andExpect(status().isForbidden());
-        verify(roleService, never()).assignUser(any(), any());
+        verify(roleService, never()).assignUser(any(), any(), any());
     }
 
     @Test
@@ -141,13 +141,13 @@ class AdminRoleUsersControllerIT {
 
         mockMvc.perform(postAssign(roleUuid, userUuid).with(actorWith("ROLE_USER_CREATE")))
                 .andExpect(status().isCreated());
-        verify(roleService).assignUser(roleUuid, userUuid);
+        verify(roleService).assignUser(eq(roleUuid), eq(userUuid), any(UUID.class));
     }
 
     @Test
     void assign_unknownRoleOrUser_maps404() throws Exception {
         doThrow(new NoSuchElementException("user.not_found"))
-                .when(roleService).assignUser(any(), any());
+                .when(roleService).assignUser(any(), any(), any());
 
         mockMvc.perform(postAssign(UUID.randomUUID(), UUID.randomUUID()).with(actorWith("ROLE_USER_CREATE")))
                 .andExpect(status().isNotFound());
@@ -159,14 +159,14 @@ class AdminRoleUsersControllerIT {
     void anonymous_remove_is401() throws Exception {
         mockMvc.perform(delete(DELETE_URL, UUID.randomUUID(), UUID.randomUUID()))
                 .andExpect(status().isUnauthorized());
-        verify(roleService, never()).removeUser(any(), any());
+        verify(roleService, never()).removeUser(any(), any(), any());
     }
 
     @Test
     void remove_withoutRoleUserDelete_is403() throws Exception {
         mockMvc.perform(delete(DELETE_URL, UUID.randomUUID(), UUID.randomUUID()).with(actorWith("USER_VIEW_ALL")))
                 .andExpect(status().isForbidden());
-        verify(roleService, never()).removeUser(any(), any());
+        verify(roleService, never()).removeUser(any(), any(), any());
     }
 
     @Test
@@ -176,13 +176,13 @@ class AdminRoleUsersControllerIT {
 
         mockMvc.perform(delete(DELETE_URL, roleUuid, userUuid).with(actorWith("ROLE_USER_DELETE")))
                 .andExpect(status().isNoContent());
-        verify(roleService).removeUser(roleUuid, userUuid);
+        verify(roleService).removeUser(eq(roleUuid), eq(userUuid), any(UUID.class));
     }
 
     @Test
     void remove_unknownRoleOrUser_maps404() throws Exception {
         doThrow(new NoSuchElementException("role.not_found"))
-                .when(roleService).removeUser(any(), any());
+                .when(roleService).removeUser(any(), any(), any());
 
         mockMvc.perform(delete(DELETE_URL, UUID.randomUUID(), UUID.randomUUID()).with(actorWith("ROLE_USER_DELETE")))
                 .andExpect(status().isNotFound());

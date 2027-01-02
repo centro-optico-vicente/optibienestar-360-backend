@@ -17,8 +17,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.UUID;
 
 /**
  * Sales network entity (V25). Each row is either a HUMAN promoter
@@ -146,6 +151,55 @@ public class Promoter extends BaseEntity {
 
     @Column(name = "total_commission_paid", precision = 12, scale = 2, nullable = false)
     private BigDecimal totalCommissionPaid = BigDecimal.ZERO;
+
+    // ─── Registration lifecycle (V266) ─────────────────────────────────────
+
+    /**
+     * Operator verification of a self-registered advisor. Only APPROVED rows
+     * may be active (DB CHECK), carry their real referral code / QR and
+     * receive commissions (DB trigger). Advisors created from the panel are
+     * APPROVED from the start.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "registration_status", length = 10, nullable = false)
+    private RegistrationStatus registrationStatus = RegistrationStatus.APPROVED;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "registration_channel", length = 12, nullable = false)
+    private RegistrationChannel registrationChannel = RegistrationChannel.ADMIN;
+
+    @Column(name = "registration_note", columnDefinition = "text")
+    private String registrationNote;
+
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+
+    @Column(name = "approved_by")
+    private UUID approvedBy;
+
+    @Column(name = "rejected_at")
+    private Instant rejectedAt;
+
+    @Column(name = "rejected_by")
+    private UUID rejectedBy;
+
+    @Column(name = "rejection_reason", columnDefinition = "text")
+    private String rejectionReason;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isApproved() {
+        return registrationStatus == RegistrationStatus.APPROVED;
+    }
+
+    /** Values for {@link #registrationStatus} pinned by the V266 CHECK. */
+    public enum RegistrationStatus {
+        PENDING, APPROVED, REJECTED
+    }
+
+    /** Values for {@link #registrationChannel} pinned by the V266 CHECK. */
+    public enum RegistrationChannel {
+        ADMIN, SELF_SERVICE
+    }
 
     /** Values for {@link BaseEntity#getStatus()} pinned by the V25 CHECK. */
     public enum PromoterStatus {

@@ -140,17 +140,15 @@ tasks.named('processResources') {
 	exclude 'db/snapshot/**'
 }
 
-tasks.named('test') {
-	useJUnitPlatform()
+tasks.withType(Test).configureEach {
 	jvmArgs = jvmJasperArgs
 	// The @SpringBootTest controller ITs each cache a full ApplicationContext
 	// (Hibernate SessionFactory + metamodel). As the suite grew across verticals
 	// the default fork heap ran out (OutOfMemoryError building a fresh context);
 	// 2g ran out again once the payments / credit verticals added more ITs, hence 3g.
+	// This is per fork: see maxParallelForks below.
 	maxHeapSize = '3g'
-}
 
-test {
 	testLogging {
 		events "failed"
 		exceptionFormat = "full"
@@ -175,6 +173,41 @@ test {
 			systemProperty 'jasper.liveTests', System.getProperty('jasper.liveTests')
 		}
 	}
+
+	// One line per task, so a test that silently stops running is visible in the log.
+	afterSuite { desc, result ->
+		if (desc.parent == null) {
+			logger.lifecycle("${path}: ${result.testCount} tests, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped")
+		}
+	}
+}
+
+// Unit tests and H2 context tests. Nothing is shared between forks (H2 is in-memory,
+// one per JVM), so CI splits the classes across two. Local runs keep a single fork
+// to spare memory; override with -PtestForks=N.
+tasks.named('test') {
+	useJUnitPlatform {
+		excludeTags 'postgres'
+	}
+	maxParallelForks = (findProperty('testForks') ?: (System.getenv('CI') ? 2 : 1)) as int
+}
+
+// Context tests on the real Postgres (@PostgresSpringBootTest). They share one
+// database, so they always run in a single fork, after `test`.
+tasks.register('postgresTest', Test) {
+	group       = 'verification'
+	description = 'Runs the context tests that need the real Postgres, one at a time.'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath       = sourceSets.test.runtimeClasspath
+	useJUnitPlatform {
+		includeTags 'postgres'
+	}
+	maxParallelForks = 1
+	mustRunAfter tasks.named('test')
+}
+
+tasks.named('check') {
+	dependsOn 'postgresTest'
 }
 
 

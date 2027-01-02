@@ -12,9 +12,13 @@ import com.fenixcore.optibienestar360.modules.membership.repository.PlanReposito
 import com.fenixcore.optibienestar360.modules.promoter.repository.PromoterRepository;
 import com.fenixcore.optibienestar360.modules.system.service.SystemConfigService;
 import com.fenixcore.optibienestar360.security.CustomUserDetails;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.MessageSource;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import javax.sql.DataSource;
 import java.util.List;
@@ -66,6 +70,13 @@ class GenericDocumentControllerGeneratedByTest {
                 userRepository
         );
         actor = CustomUserDetails.fromJwt(UUID.randomUUID(), "jti", "es", List.of());
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                "user", "pass", List.of(new SimpleGrantedAuthority("ALLY_REPORT_GENERATE"))));
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
