@@ -14,7 +14,9 @@
 --   * timestamps produced by now() while migrating (any value inside the
 --     Flyway run window) → fixed instant 2026-01-01 00:00:00+00.
 --   * dates produced by current_date (equal to a run date) → 2026-01-01.
---     Fixed literal dates (holidays, valid_from '2026-...') are untouched.
+--     Fixed literal dates (valid_from '2026-...') fall outside that window.
+--     holidays.holiday_date is skipped: it only holds calendar literals, and
+--     one of them matches the run date whenever this runs around a holiday.
 --   * physical row order (UPDATEs in later migrations move rows) → CLUSTER
 --     on the primary key, so COPY emits rows in PK order.
 --   * flyway_schema_history installed_on / execution_time / installed_by →
@@ -77,6 +79,7 @@ BEGIN
           JOIN pg_class cl ON cl.oid = a.attrelid
          WHERE cl.relnamespace = 'app'::regnamespace AND cl.relkind = 'r'
            AND cl.relname <> 'flyway_schema_history'
+           AND NOT (cl.relname = 'holidays' AND a.attname = 'holiday_date')
            AND a.atttypid IN ('timestamptz'::regtype, 'timestamp'::regtype, 'date'::regtype)
            AND a.attnum > 0 AND NOT a.attisdropped
     LOOP

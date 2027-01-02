@@ -11,8 +11,10 @@ import java.util.UUID;
  *
  * @param today        current date in the app timezone
  * @param upcomingDays size of the advisor's look-ahead window (days after today)
- * @param self         the caller's own birthday status; present only for an affiliate or a
- *                     beneficiary with portal access ({@code MEMBER_VIEW_OWN}) whose birth date is known
+ * @param organizationName commercial name of the organization, signed on the greeting card
+ * @param self         the caller's own birthday status; present for an affiliate or a beneficiary
+ *                     with portal access ({@code MEMBER_VIEW_OWN}) or an active advisor
+ *                     ({@code PROMOTER_VIEW_OWN}) whose birth date is known
  * @param portfolio    birthdays of the advisor's portfolio (holders and their beneficiaries) from today
  *                     up to {@code upcomingDays} ahead, soonest first; empty unless the caller is an
  *                     active advisor ({@code PROMOTER_VIEW_OWN})
@@ -21,6 +23,7 @@ import java.util.UUID;
 public record MyBirthdaysDto(
         LocalDate today,
         int upcomingDays,
+        String organizationName,
         SelfBirthday self,
         List<PortfolioBirthday> portfolio
 ) {
@@ -29,8 +32,13 @@ public record MyBirthdaysDto(
      * @param birthdayToday true when today is the caller's birthday (29 Feb birthdays are
      *                      celebrated on 28 Feb in non-leap years)
      * @param age           age turned on {@code nextBirthday}
+     * @param role          who is greeted, so the card carries a message of its own
      */
-    public record SelfBirthday(String firstName, boolean birthdayToday, int age, LocalDate nextBirthday) {}
+    public record SelfBirthday(String firstName, String fullName, SelfRole role, boolean birthdayToday, int age,
+                               LocalDate nextBirthday) {}
+
+    /** Who the greeting is for: the plan holder, one of their beneficiaries, or a sales advisor. */
+    public enum SelfRole { MEMBER, BENEFICIARY, ADVISOR }
 
     /**
      * One person of the advisor's portfolio with a birthday in the window.

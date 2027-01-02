@@ -2,7 +2,7 @@ package com.fenixcore.optibienestar360.modules.organization.entity;
 
 /**
  * Which fee types a <b>manual</b> subsidy may discount in this organization
- * ({@code organizations.subsidy_mode}, V262, hub ADR 0041 §1). Referral-reward
+ * ({@code organizations.subsidy_mode}, V268, hub ADR 0041 §1). Referral-reward
  * subsidies are not governed by the mode — they always apply.
  */
 public enum SubsidyMode {

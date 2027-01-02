@@ -100,6 +100,25 @@ END;
 $$;
 
 --
+-- Name: fn_require_approved_promoter(); Type: FUNCTION; Schema: app; Owner: -
+--
+
+CREATE FUNCTION app.fn_require_approved_promoter() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'app', 'public'
+    AS $$
+BEGIN
+    IF NEW.promoter_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM promoters p
+        WHERE p.promoters_id = NEW.promoter_id AND p.registration_status <> 'APPROVED') THEN
+        RAISE EXCEPTION 'promoter % is not verified (registration_status <> APPROVED)', NEW.promoter_id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+--
 -- Name: grant_permission_to_system(); Type: FUNCTION; Schema: app; Owner: -
 --
 
@@ -4145,11 +4164,17 @@ CREATE TABLE app.organizations (
     signatory_document_number character varying(20),
     signatory_position character varying(100),
     public_identity_visible boolean DEFAULT false NOT NULL,
-    subsidy_mode character varying(30) DEFAULT 'DISABLED'::character varying NOT NULL,
+    allies_counter_mode character varying(32) DEFAULT 'COMMERCIAL_AND_PROFESSIONAL'::character varying NOT NULL,
+    allies_counter_min integer DEFAULT 20 NOT NULL,
+    members_counter_mode character varying(32) DEFAULT 'MEMBERS_AND_BENEFICIARIES'::character varying NOT NULL,
+    members_counter_min integer DEFAULT 20 NOT NULL,
     CONSTRAINT chk_organizations_currencies_distinct CHECK ((official_currency_id <> reference_currency_id)),
     CONSTRAINT chk_organizations_signatory_document CHECK ((((signatory_document_type IS NULL) AND (signatory_document_number IS NULL)) OR ((signatory_document_type IS NOT NULL) AND (signatory_document_number IS NOT NULL)))),
     CONSTRAINT chk_organizations_signatory_document_type CHECK (((signatory_document_type IS NULL) OR ((signatory_document_type)::text = ANY ((ARRAY['J'::character varying, 'V'::character varying, 'E'::character varying, 'G'::character varying, 'P'::character varying])::text[])))),
-    CONSTRAINT chk_organizations_subsidy_mode CHECK (((subsidy_mode)::text = ANY ((ARRAY['DISABLED'::character varying, 'MONTHLY'::character varying, 'INSCRIPTION'::character varying, 'MONTHLY_AND_INSCRIPTION'::character varying])::text[])))
+    CONSTRAINT ck_organizations_allies_counter_min CHECK ((allies_counter_min >= 0)),
+    CONSTRAINT ck_organizations_allies_counter_mode CHECK (((allies_counter_mode)::text = ANY ((ARRAY['HIDDEN'::character varying, 'PROFESSIONAL'::character varying, 'COMMERCIAL'::character varying, 'COMMERCIAL_AND_PROFESSIONAL'::character varying])::text[]))),
+    CONSTRAINT ck_organizations_members_counter_min CHECK ((members_counter_min >= 0)),
+    CONSTRAINT ck_organizations_members_counter_mode CHECK (((members_counter_mode)::text = ANY ((ARRAY['HIDDEN'::character varying, 'MEMBERS'::character varying, 'MEMBERS_AND_BENEFICIARIES'::character varying])::text[])))
 );
 
 --
@@ -4213,10 +4238,28 @@ COMMENT ON COLUMN app.organizations.signatory_document_number IS 'Número de doc
 COMMENT ON COLUMN app.organizations.signatory_position IS 'Cargo del firmante autorizado ({{org.signatoryPosition}})';
 
 --
--- Name: COLUMN organizations.subsidy_mode; Type: COMMENT; Schema: app; Owner: -
+-- Name: COLUMN organizations.allies_counter_mode; Type: COMMENT; Schema: app; Owner: -
 --
 
-COMMENT ON COLUMN app.organizations.subsidy_mode IS 'Modo de subsidios manuales: DISABLED (inactivo), MONTHLY (mensualidad), INSCRIPTION (inscripción) o MONTHLY_AND_INSCRIPTION (ambas). Las recompensas por referido no dependen de este modo (ADR 0041)';
+COMMENT ON COLUMN app.organizations.allies_counter_mode IS 'Tarjeta de aliados en el login (ADR 0042): HIDDEN (oculta), PROFESSIONAL (segmento B2P), COMMERCIAL (segmento B2B) o COMMERCIAL_AND_PROFESSIONAL (ambos)';
+
+--
+-- Name: COLUMN organizations.allies_counter_min; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.organizations.allies_counter_min IS 'Cantidad mínima de aliados publicados para mostrar la cifra; por debajo, la tarjeta muestra un texto genérico';
+
+--
+-- Name: COLUMN organizations.members_counter_mode; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.organizations.members_counter_mode IS 'Tarjeta de afiliados en el login: HIDDEN (oculta), MEMBERS (titulares activos) o MEMBERS_AND_BENEFICIARIES (titulares + beneficiarios activos)';
+
+--
+-- Name: COLUMN organizations.members_counter_min; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.organizations.members_counter_min IS 'Cantidad mínima de afiliados para mostrar la cifra; por debajo, la tarjeta muestra un texto genérico';
 
 --
 -- Name: organizations_organizations_id_seq; Type: SEQUENCE; Schema: app; Owner: -
@@ -5273,7 +5316,19 @@ CREATE TABLE app.promoters (
     last_company character varying(150),
     last_position character varying(100),
     vehicle character varying(120),
+    registration_status character varying(10) NOT NULL,
+    registration_channel character varying(12) NOT NULL,
+    registration_note text,
+    approved_at timestamp with time zone,
+    approved_by uuid,
+    rejected_at timestamp with time zone,
+    rejected_by uuid,
+    rejection_reason text,
+    CONSTRAINT chk_promoters_active_requires_approval CHECK (((NOT is_active) OR ((registration_status)::text = 'APPROVED'::text))),
     CONSTRAINT chk_promoters_referral_code_format CHECK (((referral_code)::text ~ '^[A-Z0-9-]{4,20}$'::text)),
+    CONSTRAINT chk_promoters_registration_channel CHECK (((registration_channel)::text = ANY ((ARRAY['ADMIN'::character varying, 'SELF_SERVICE'::character varying])::text[]))),
+    CONSTRAINT chk_promoters_registration_status CHECK (((registration_status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying])::text[]))),
+    CONSTRAINT chk_promoters_rejection_reason CHECK ((((registration_status)::text <> 'REJECTED'::text) OR (rejection_reason IS NOT NULL))),
     CONSTRAINT chk_promoters_system_or_user CHECK (((is_system = true) OR ((user_id IS NOT NULL) AND (person_id IS NOT NULL)))),
     CONSTRAINT ck_promoters_education_level CHECK (((education_level IS NULL) OR ((education_level)::text = ANY ((ARRAY['PRIMARY'::character varying, 'SECONDARY'::character varying, 'TECHNICAL'::character varying, 'UNIVERSITY'::character varying, 'POSTGRADUATE'::character varying])::text[])))),
     CONSTRAINT ck_promoters_years_of_experience CHECK (((years_of_experience IS NULL) OR (years_of_experience >= 0))),
@@ -5305,6 +5360,24 @@ COMMENT ON COLUMN app.promoters.education_level IS 'Nivel académico: PRIMARY, S
 --
 
 COMMENT ON COLUMN app.promoters.vehicle IS 'Vehículo propio (texto libre: marca/modelo/año, o vacío si no tiene)';
+
+--
+-- Name: COLUMN promoters.registration_status; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.promoters.registration_status IS 'Verificación del asesor: PENDING hasta que un operador lo verifica; solo APPROVED puede estar activo, tener QR y generar comisiones';
+
+--
+-- Name: COLUMN promoters.registration_channel; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.promoters.registration_channel IS 'Origen del asesor: ADMIN (alta desde el panel) o SELF_SERVICE (auto-registro público)';
+
+--
+-- Name: COLUMN promoters.registration_note; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.promoters.registration_note IS 'Nota que el asesor escribe al registrarse (texto libre para el operador)';
 
 --
 -- Name: promoters_promoters_id_seq; Type: SEQUENCE; Schema: app; Owner: -
@@ -5720,6 +5793,8 @@ CREATE TABLE app.scheduled_job_runs (
     created_by uuid,
     updated_by uuid,
     attempt_count integer DEFAULT 1 NOT NULL,
+    scheduled_fire_at timestamp with time zone,
+    heartbeat_at timestamp with time zone,
     CONSTRAINT chk_runs_finished_after_started CHECK (((finished_at IS NULL) OR (finished_at >= started_at))),
     CONSTRAINT chk_runs_manual_has_user CHECK ((((triggered_by)::text <> 'MANUAL'::text) OR (triggered_by_user_uuid IS NOT NULL))),
     CONSTRAINT chk_runs_terminal_has_finished_at CHECK ((((outcome)::text = 'RUNNING'::text) OR (finished_at IS NOT NULL))),
@@ -5727,6 +5802,18 @@ CREATE TABLE app.scheduled_job_runs (
     CONSTRAINT scheduled_job_runs_triggered_by_check CHECK (((triggered_by)::text = ANY ((ARRAY['SCHEDULED'::character varying, 'MANUAL'::character varying, 'STARTUP'::character varying])::text[])))
 )
 WITH (fillfactor='90');
+
+--
+-- Name: COLUMN scheduled_job_runs.scheduled_fire_at; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.scheduled_job_runs.scheduled_fire_at IS 'Instante del cron al que corresponde la ejecución; único por tarea para que un solo backend la tome. NULL en ejecuciones manuales y de arranque';
+
+--
+-- Name: COLUMN scheduled_job_runs.heartbeat_at; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON COLUMN app.scheduled_job_runs.heartbeat_at IS 'Última señal de vida del backend que ejecuta la tarea; si envejece con la ejecución en RUNNING, se considera huérfana';
 
 --
 -- Name: scheduled_job_runs_scheduled_job_runs_id_seq; Type: SEQUENCE; Schema: app; Owner: -
@@ -5876,20 +5963,12 @@ CREATE TABLE app.subsidies (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
     updated_by uuid,
-    origin character varying(20) DEFAULT 'MANUAL'::character varying NOT NULL,
     CONSTRAINT chk_subsidies_covers_something CHECK (((monthly_percentage IS NOT NULL) OR (inscription_percentage IS NOT NULL))),
     CONSTRAINT chk_subsidies_inscription_pct CHECK (((inscription_percentage IS NULL) OR ((inscription_percentage >= (0)::numeric) AND (inscription_percentage <= (100)::numeric)))),
     CONSTRAINT chk_subsidies_max_exon CHECK (((max_exonerated_beneficiaries IS NULL) OR (max_exonerated_beneficiaries >= 0))),
     CONSTRAINT chk_subsidies_monthly_pct CHECK (((monthly_percentage IS NULL) OR ((monthly_percentage >= (0)::numeric) AND (monthly_percentage <= (100)::numeric)))),
-    CONSTRAINT chk_subsidies_origin CHECK (((origin)::text = ANY ((ARRAY['MANUAL'::character varying, 'REFERRAL_REWARD'::character varying])::text[]))),
     CONSTRAINT chk_subsidies_valid_window CHECK (((valid_until IS NULL) OR (valid_until >= valid_from)))
 );
-
---
--- Name: COLUMN subsidies.origin; Type: COMMENT; Schema: app; Owner: -
---
-
-COMMENT ON COLUMN app.subsidies.origin IS 'Origen del subsidio: MANUAL (lo carga una persona) o REFERRAL_REWARD (recompensa por referido creada por el sistema). El modo de subsidios de la organización solo gobierna los MANUAL (ADR 0041)';
 
 --
 -- Name: subsidies_subsidies_id_seq; Type: SEQUENCE; Schema: app; Owner: -
@@ -9779,6 +9858,12 @@ CREATE INDEX idx_promoters_rank ON app.promoters USING btree (rank_id);
 CREATE INDEX idx_promoters_real_leaderboard ON app.promoters USING btree (total_commission_paid DESC) WHERE ((is_active = true) AND (is_system = false));
 
 --
+-- Name: idx_promoters_registration_pending; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX idx_promoters_registration_pending ON app.promoters USING btree (created_at DESC) WHERE ((registration_status)::text = 'PENDING'::text);
+
+--
 -- Name: idx_promoters_supervisor; Type: INDEX; Schema: app; Owner: -
 --
 
@@ -10211,6 +10296,12 @@ CREATE UNIQUE INDEX uq_payer_bank_accounts_identity ON app.payer_bank_accounts U
 CREATE UNIQUE INDEX uq_payment_credit_claims_one_open ON app.payment_credit_claims USING btree (payment_id) WHERE ((claim_status)::text = 'OPEN'::text);
 
 --
+-- Name: uq_person_credit_entries_applied_charge; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_person_credit_entries_applied_charge ON app.person_credit_entries USING btree (charge_id) WHERE (((entry_type)::text = 'APPLIED'::text) AND (charge_id IS NOT NULL) AND is_active);
+
+--
 -- Name: uq_promoter_bonus_awards_cut; Type: INDEX; Schema: app; Owner: -
 --
 
@@ -10221,6 +10312,12 @@ CREATE UNIQUE INDEX uq_promoter_bonus_awards_cut ON app.promoter_bonus_awards US
 --
 
 CREATE UNIQUE INDEX uq_promoter_payout_accounts_default ON app.promoter_payout_accounts USING btree (promoter_id) WHERE (is_default AND is_active);
+
+--
+-- Name: uq_scheduled_job_runs_fire; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_scheduled_job_runs_fire ON app.scheduled_job_runs USING btree (scheduled_job_id, scheduled_fire_at) WHERE (scheduled_fire_at IS NOT NULL);
 
 --
 -- Name: uq_terms_acceptances_user_version; Type: INDEX; Schema: app; Owner: -
@@ -10385,6 +10482,12 @@ CREATE TRIGGER trg_commission_retroactive_topups_updated_at BEFORE UPDATE ON app
 CREATE TRIGGER trg_commission_tiers_updated_at BEFORE UPDATE ON app.commission_tiers FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
 
 --
+-- Name: commissions trg_commissions_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_commissions_require_approved_promoter BEFORE INSERT ON app.commissions FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
+
+--
 -- Name: commissions trg_commissions_updated_at; Type: TRIGGER; Schema: app; Owner: -
 --
 
@@ -10395,6 +10498,12 @@ CREATE TRIGGER trg_commissions_updated_at BEFORE UPDATE ON app.commissions FOR E
 --
 
 CREATE TRIGGER trg_company_bank_accounts_updated_at BEFORE UPDATE ON app.company_bank_accounts FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
+
+--
+-- Name: competitive_commission_awards trg_competitive_awards_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_competitive_awards_require_approved_promoter BEFORE INSERT ON app.competitive_commission_awards FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
 
 --
 -- Name: competitive_commission_award_settlements trg_competitive_commission_award_settlements_updated_at; Type: TRIGGER; Schema: app; Owner: -
@@ -10487,6 +10596,12 @@ CREATE TRIGGER trg_genders_updated_at BEFORE UPDATE ON app.genders FOR EACH ROW 
 CREATE TRIGGER trg_hierarchy_override_tiers_updated_at BEFORE UPDATE ON app.hierarchy_override_tiers FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
 
 --
+-- Name: promoter_hierarchy_overrides trg_hierarchy_overrides_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_hierarchy_overrides_require_approved_promoter BEFORE INSERT ON app.promoter_hierarchy_overrides FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
+
+--
 -- Name: holidays trg_holidays_updated_at; Type: TRIGGER; Schema: app; Owner: -
 --
 
@@ -10515,6 +10630,12 @@ CREATE TRIGGER trg_medical_records_updated_at BEFORE UPDATE ON app.medical_recor
 --
 
 CREATE TRIGGER trg_member_documents_updated_at BEFORE UPDATE ON app.member_documents FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
+
+--
+-- Name: members trg_members_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_members_require_approved_promoter BEFORE INSERT OR UPDATE OF promoter_id ON app.members FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
 
 --
 -- Name: members trg_members_updated_at; Type: TRIGGER; Schema: app; Owner: -
@@ -10671,6 +10792,12 @@ CREATE TRIGGER trg_products_updated_at BEFORE UPDATE ON app.products FOR EACH RO
 --
 
 CREATE TRIGGER trg_professions_updated_at BEFORE UPDATE ON app.professions FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
+
+--
+-- Name: promoter_bonus_awards trg_promoter_bonus_awards_require_approved_promoter; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER trg_promoter_bonus_awards_require_approved_promoter BEFORE INSERT ON app.promoter_bonus_awards FOR EACH ROW EXECUTE FUNCTION app.fn_require_approved_promoter();
 
 --
 -- Name: promoter_bonus_awards trg_promoter_bonus_awards_updated_at; Type: TRIGGER; Schema: app; Owner: -

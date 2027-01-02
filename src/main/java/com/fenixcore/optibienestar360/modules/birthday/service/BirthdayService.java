@@ -5,6 +5,8 @@ import com.fenixcore.optibienestar360.modules.birthday.dto.MyBirthdaysDto;
 import com.fenixcore.optibienestar360.modules.birthday.dto.MyBirthdaysDto.Kind;
 import com.fenixcore.optibienestar360.modules.birthday.dto.MyBirthdaysDto.PortfolioBirthday;
 import com.fenixcore.optibienestar360.modules.birthday.dto.MyBirthdaysDto.SelfBirthday;
+import com.fenixcore.optibienestar360.modules.birthday.dto.MyBirthdaysDto.SelfRole;
+import com.fenixcore.optibienestar360.modules.organization.repository.OrganizationRepository;
 import com.fenixcore.optibienestar360.modules.birthday.repository.BirthdayQueries;
 import com.fenixcore.optibienestar360.modules.member.entity.Beneficiary;
 import com.fenixcore.optibienestar360.modules.member.entity.Member;
@@ -33,8 +35,9 @@ import java.util.UUID;
  * Birthday notices for the portals ({@code GET /v1/me/birthdays}).
  *
  * <ul>
- *   <li><b>Self</b> ({@code MEMBER_VIEW_OWN}): the holder, or a beneficiary with portal access,
- *       learns whether today is their birthday so the portal shows the OptiBienestar greeting.</li>
+ *   <li><b>Self</b>: the holder or a beneficiary with portal access ({@code MEMBER_VIEW_OWN}), or an
+ *       active advisor ({@code PROMOTER_VIEW_OWN}), learns whether today is their birthday so the portal
+ *       shows the greeting card, with a message for its role and the organization's name.</li>
  *   <li><b>Portfolio</b> ({@code PROMOTER_VIEW_OWN} + active promoter): holders attributed to
  *       the advisor and their active beneficiaries with a birthday today or within the next
  *       {@value #UPCOMING_DAYS} days.</li>
@@ -55,6 +58,7 @@ public class BirthdayService {
     private final PromoterRepository promoterRepository;
     private final MemberRepository memberRepository;
     private final BeneficiaryRepository beneficiaryRepository;
+    private final OrganizationRepository organizationRepository;
 
     /** Overridable in tests; production uses the app timezone. */
     private Clock clock = Clock.system(AppTimeZone.ZONE);
@@ -67,13 +71,23 @@ public class BirthdayService {
         Set<String> perms = Set.copyOf(authorities);
         LocalDate today = LocalDate.now(clock);
 
+        // The permissions belong to the active role, so one session greets one role: member side first.
         SelfBirthday self = null;
         if (perms.contains("MEMBER_VIEW_OWN")) {
-            self = ownPerson(userUuid)
-                    .filter(p -> p.getBirthDate() != null)
-                    .map(p -> selfBirthday(p, today))
+            self = ownMemberSide(userUuid)
+                    .filter(g -> g.person().getBirthDate() != null)
+                    .map(g -> selfBirthday(g.person(), g.role(), today))
                     .orElse(null);
         }
+        if (self == null && perms.contains("PROMOTER_VIEW_OWN")) {
+            self = promoterRepository.findActiveByUserUuid(userUuid)
+                    .filter(p -> !p.isSystem())
+                    .map(p -> p.getPerson())
+                    .filter(p -> p != null && p.getBirthDate() != null)
+                    .map(p -> selfBirthday(p, SelfRole.ADVISOR, today))
+                    .orElse(null);
+        }
+        String organizationName = self == null ? null : organizationName();
 
         List<PortfolioBirthday> portfolio = List.of();
         if (perms.contains("PROMOTER_VIEW_OWN")) {
@@ -81,21 +95,38 @@ public class BirthdayService {
                     .map(p -> portfolio(p.getId(), today))
                     .orElse(List.of());
         }
-        return new MyBirthdaysDto(today, UPCOMING_DAYS, self, portfolio);
+        return new MyBirthdaysDto(today, UPCOMING_DAYS, organizationName, self, portfolio);
     }
 
-    private Optional<Person> ownPerson(UUID userUuid) {
+    private record Greeted(Person person, SelfRole role) {}
+
+    /** The holder's person, or the beneficiary's when the login belongs to a beneficiary. */
+    private Optional<Greeted> ownMemberSide(UUID userUuid) {
         Optional<Member> member = memberRepository.findByUserUuid(userUuid).filter(Member::isActive);
         if (member.isPresent()) {
-            return Optional.ofNullable(member.get().getPerson());
+            return Optional.ofNullable(member.get().getPerson()).map(p -> new Greeted(p, SelfRole.MEMBER));
         }
-        return beneficiaryRepository.findByUser_UuidAndActiveTrue(userUuid).map(Beneficiary::getPerson);
+        return beneficiaryRepository.findByUser_UuidAndActiveTrue(userUuid)
+                .map(Beneficiary::getPerson)
+                .map(p -> new Greeted(p, SelfRole.BENEFICIARY));
     }
 
-    static SelfBirthday selfBirthday(Person person, LocalDate today) {
+    /** The organization's commercial name; null when none is configured (the card falls back to the brand). */
+    private String organizationName() {
+        try {
+            String name = organizationRepository.findSingleton().getName();
+            return name == null || name.isBlank() ? null : name.trim();
+        } catch (IllegalStateException ex) {
+            return null;
+        }
+    }
+
+    static SelfBirthday selfBirthday(Person person, SelfRole role, LocalDate today) {
         LocalDate next = nextBirthday(person.getBirthDate(), today);
-        return new SelfBirthday(person.getFirstName(), next.equals(today),
-                ageOn(person.getBirthDate(), next), next);
+        String fullName = String.join(" ", java.util.stream.Stream.of(person.getFirstName(), person.getLastName())
+                .filter(s -> s != null && !s.isBlank()).map(String::trim).toList());
+        return new SelfBirthday(person.getFirstName(), fullName.isBlank() ? null : fullName, role,
+                next.equals(today), ageOn(person.getBirthDate(), next), next);
     }
 
     private List<PortfolioBirthday> portfolio(Long promoterId, LocalDate today) {

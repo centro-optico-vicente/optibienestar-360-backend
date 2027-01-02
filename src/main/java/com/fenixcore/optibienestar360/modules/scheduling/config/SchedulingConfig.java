@@ -26,11 +26,10 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
  * The actual runner business logic runs on {@code schedulerExecutor}
  * (separate config) so a long runner can't block trigger computation.</p>
  *
- * <p><b>Future multi-replica HA path (not implemented today):</b> wrap each
- * dispatched job in {@code pg_try_advisory_lock(hashtext('scheduled_job:' || code))}
- * so only one replica executes any given fire. The {@code lock_held}
- * column in {@code scheduled_jobs} is the bookkeeping for this. Today
- * single-replica → not needed.</p>
+ * <p><b>Several replicas:</b> each one fires its own triggers and
+ * {@code JobExecutionService} lets a single replica claim every fire. The
+ * claim is a row in Postgres rather than a session advisory lock because
+ * those do not survive PgBouncer in transaction pooling mode.</p>
  */
 @Configuration
 @EnableScheduling

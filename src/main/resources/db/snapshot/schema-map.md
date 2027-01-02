@@ -1,6 +1,6 @@
 # Schema map — `app`
 
-> **GENERATED — do not edit.** Final database after every migration, regenerated with `scripts/db/snapshot.sh --fresh` in the same PR as each new migration (the CI bot commits it if forgotten). Latest migration: V262. Read this instead of replaying migrations. Full DDL: [`schema.sql`](schema.sql); seeded rows: [`data.sql`](data.sql).
+> **GENERATED — do not edit.** Final database after every migration, regenerated with `scripts/db/snapshot.sh --fresh` in the same PR as each new migration (the CI bot commits it if forgotten). Latest migration: V267. Read this instead of replaying migrations. Full DDL: [`schema.sql`](schema.sql); seeded rows: [`data.sql`](data.sql).
 
 119 tables.
 
@@ -1649,6 +1649,7 @@
 - `uniq_commissions_payment_promoter_active` UNIQUE btree (payment_id, promoter_id) WHERE ((status)::text <> 'VOIDED'::text)
 
 **Triggers**
+- `trg_commissions_require_approved_promoter` BEFORE INSERT ON app.commissions FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_commissions_updated_at` BEFORE UPDATE ON app.commissions FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 **Referenced by** `promoter_hierarchy_overrides`.(source_commission_id)
@@ -1832,6 +1833,7 @@
 - `uq_cca_rule_period_promoter` UNIQUE btree (competitive_commission_rule_id, period_start, promoter_id) WHERE (is_active AND ((status)::text <> 'VOIDED'::text))
 
 **Triggers**
+- `trg_competitive_awards_require_approved_promoter` BEFORE INSERT ON app.competitive_commission_awards FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_competitive_commission_awards_updated_at` BEFORE UPDATE ON app.competitive_commission_awards FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 **Referenced by** `competitive_commission_award_settlements`.(competitive_commission_award_id)
@@ -2810,6 +2812,7 @@
 - `uniq_members_referral_code` UNIQUE btree (referral_code) WHERE (referral_code IS NOT NULL)
 
 **Triggers**
+- `trg_members_require_approved_promoter` BEFORE INSERT OR UPDATE OF promoter_id ON app.members FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_members_updated_at` BEFORE UPDATE ON app.members FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 **Referenced by** `affiliation_requests`.(member_id), `ally_patient_links`.(member_id), `beneficiaries`.(member_id), `commissions`.(member_id), `medical_record_access_log`.(member_id), `member_documents`.(member_id), `member_promoter_assignments`.(member_id), `membership_promotions`.(code_owner_member_id), `memberships`.(member_id), `promoter_member_contacts`.(member_id), `referrals`.(referred_member_id), `referrals`.(referrer_member_id), `subsidies`.(member_id)
@@ -3181,7 +3184,10 @@
 - `signatory_document_number` character varying(20) — Número de documento del firmante; con el tipo forma {{org.signatoryDocument}}
 - `signatory_position` character varying(100) — Cargo del firmante autorizado ({{org.signatoryPosition}})
 - `public_identity_visible` boolean NOT NULL DEFAULT false
-- `subsidy_mode` character varying(30) NOT NULL DEFAULT 'DISABLED'::character varying — Modo de subsidios manuales: DISABLED (inactivo), MONTHLY (mensualidad), INSCRIPTION (inscripción) o MONTHLY_AND_INSCRIPTION (ambas). Las recompensas por referido no dependen de este modo (ADR 0041)
+- `allies_counter_mode` character varying(32) NOT NULL DEFAULT 'COMMERCIAL_AND_PROFESSIONAL'::character varying — Tarjeta de aliados en el login (ADR 0042): HIDDEN (oculta), PROFESSIONAL (segmento B2P), COMMERCIAL (segmento B2B) o COMMERCIAL_AND_PROFESSIONAL (ambos)
+- `allies_counter_min` integer NOT NULL DEFAULT 20 — Cantidad mínima de aliados publicados para mostrar la cifra; por debajo, la tarjeta muestra un texto genérico
+- `members_counter_mode` character varying(32) NOT NULL DEFAULT 'MEMBERS_AND_BENEFICIARIES'::character varying — Tarjeta de afiliados en el login: HIDDEN (oculta), MEMBERS (titulares activos) o MEMBERS_AND_BENEFICIARIES (titulares + beneficiarios activos)
+- `members_counter_min` integer NOT NULL DEFAULT 20 — Cantidad mínima de afiliados para mostrar la cifra; por debajo, la tarjeta muestra un texto genérico
 
 **Constraints**
 - PK PRIMARY KEY (organizations_id)
@@ -3191,7 +3197,10 @@
 - CHECK `chk_organizations_currencies_distinct` CHECK ((official_currency_id <> reference_currency_id))
 - CHECK `chk_organizations_signatory_document` CHECK ((((signatory_document_type IS NULL) AND (signatory_document_number IS NULL)) OR ((signatory_document_type IS NOT NULL) AND (signatory_document_number IS NOT NULL))))
 - CHECK `chk_organizations_signatory_document_type` CHECK (((signatory_document_type IS NULL) OR ((signatory_document_type)::text = ANY ((ARRAY['J'::character varying, 'V'::character varying, 'E'::character varying, 'G'::character varying, 'P'::character varying])::text[]))))
-- CHECK `chk_organizations_subsidy_mode` CHECK (((subsidy_mode)::text = ANY ((ARRAY['DISABLED'::character varying, 'MONTHLY'::character varying, 'INSCRIPTION'::character varying, 'MONTHLY_AND_INSCRIPTION'::character varying])::text[])))
+- CHECK `ck_organizations_allies_counter_min` CHECK ((allies_counter_min >= 0))
+- CHECK `ck_organizations_allies_counter_mode` CHECK (((allies_counter_mode)::text = ANY ((ARRAY['HIDDEN'::character varying, 'PROFESSIONAL'::character varying, 'COMMERCIAL'::character varying, 'COMMERCIAL_AND_PROFESSIONAL'::character varying])::text[])))
+- CHECK `ck_organizations_members_counter_min` CHECK ((members_counter_min >= 0))
+- CHECK `ck_organizations_members_counter_mode` CHECK (((members_counter_mode)::text = ANY ((ARRAY['HIDDEN'::character varying, 'MEMBERS'::character varying, 'MEMBERS_AND_BENEFICIARIES'::character varying])::text[])))
 
 **Indexes**
 - `idx_organizations_is_active` btree (is_active) WHERE is_active
@@ -3609,6 +3618,7 @@
 - `idx_person_credit_entries_charge` btree (charge_id) WHERE (charge_id IS NOT NULL)
 - `idx_person_credit_entries_payment` btree (payment_id)
 - `idx_person_credit_entries_person` btree (person_id, currency_id) WHERE is_active
+- `uq_person_credit_entries_applied_charge` UNIQUE btree (charge_id) WHERE (((entry_type)::text = 'APPLIED'::text) AND (charge_id IS NOT NULL) AND is_active)
 
 **Triggers**
 - `trg_person_credit_entries_updated_at` BEFORE UPDATE ON app.person_credit_entries FOR EACH ROW EXECUTE FUNCTION set_updated_at()
@@ -3937,6 +3947,7 @@
 - `uq_promoter_bonus_awards_cut` UNIQUE btree (bonus_rule_id, promoter_id, window_start, cut_kind, cut_sequence)
 
 **Triggers**
+- `trg_promoter_bonus_awards_require_approved_promoter` BEFORE INSERT ON app.promoter_bonus_awards FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_promoter_bonus_awards_updated_at` BEFORE UPDATE ON app.promoter_bonus_awards FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 ## promoter_hierarchy_overrides
@@ -3988,6 +3999,7 @@
 - `idx_promoter_hierarchy_overrides_source_override` btree (source_override_id)
 
 **Triggers**
+- `trg_hierarchy_overrides_require_approved_promoter` BEFORE INSERT ON app.promoter_hierarchy_overrides FOR EACH ROW EXECUTE FUNCTION fn_require_approved_promoter()
 - `trg_promoter_hierarchy_overrides_updated_at` BEFORE UPDATE ON app.promoter_hierarchy_overrides FOR EACH ROW EXECUTE FUNCTION set_updated_at()
 
 **Referenced by** `promoter_hierarchy_overrides`.(source_override_id)
@@ -4247,6 +4259,14 @@
 - `last_company` character varying(150)
 - `last_position` character varying(100)
 - `vehicle` character varying(120) — Vehículo propio (texto libre: marca/modelo/año, o vacío si no tiene)
+- `registration_status` character varying(10) NOT NULL — Verificación del asesor: PENDING hasta que un operador lo verifica; solo APPROVED puede estar activo, tener QR y generar comisiones
+- `registration_channel` character varying(12) NOT NULL — Origen del asesor: ADMIN (alta desde el panel) o SELF_SERVICE (auto-registro público)
+- `registration_note` text — Nota que el asesor escribe al registrarse (texto libre para el operador)
+- `approved_at` timestamp with time zone
+- `approved_by` uuid
+- `rejected_at` timestamp with time zone
+- `rejected_by` uuid
+- `rejection_reason` text
 
 **Constraints**
 - PK PRIMARY KEY (promoters_id)
@@ -4257,7 +4277,11 @@
 - FK `promoters_user_id_fkey` FOREIGN KEY (user_id) REFERENCES users(users_id)
 - UNIQUE `promoters_referral_code_key` UNIQUE (referral_code)
 - UNIQUE `promoters_uuid_key` UNIQUE (uuid)
+- CHECK `chk_promoters_active_requires_approval` CHECK (((NOT is_active) OR ((registration_status)::text = 'APPROVED'::text)))
 - CHECK `chk_promoters_referral_code_format` CHECK (((referral_code)::text ~ '^[A-Z0-9-]{4,20}$'::text))
+- CHECK `chk_promoters_registration_channel` CHECK (((registration_channel)::text = ANY ((ARRAY['ADMIN'::character varying, 'SELF_SERVICE'::character varying])::text[])))
+- CHECK `chk_promoters_registration_status` CHECK (((registration_status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying])::text[])))
+- CHECK `chk_promoters_rejection_reason` CHECK ((((registration_status)::text <> 'REJECTED'::text) OR (rejection_reason IS NOT NULL)))
 - CHECK `chk_promoters_system_or_user` CHECK (((is_system = true) OR ((user_id IS NOT NULL) AND (person_id IS NOT NULL))))
 - CHECK `ck_promoters_education_level` CHECK (((education_level IS NULL) OR ((education_level)::text = ANY ((ARRAY['PRIMARY'::character varying, 'SECONDARY'::character varying, 'TECHNICAL'::character varying, 'UNIVERSITY'::character varying, 'POSTGRADUATE'::character varying])::text[]))))
 - CHECK `ck_promoters_years_of_experience` CHECK (((years_of_experience IS NULL) OR (years_of_experience >= 0)))
@@ -4270,6 +4294,7 @@
 - `idx_promoters_promoter_type_id` btree (promoter_type_id) WHERE (promoter_type_id IS NOT NULL)
 - `idx_promoters_rank` btree (rank_id)
 - `idx_promoters_real_leaderboard` btree (total_commission_paid DESC) WHERE ((is_active = true) AND (is_system = false))
+- `idx_promoters_registration_pending` btree (created_at DESC) WHERE ((registration_status)::text = 'PENDING'::text)
 - `idx_promoters_supervisor` btree (supervisor_id)
 - `uniq_promoters_system_row` UNIQUE btree ((true)) WHERE (is_system = true)
 - `uniq_promoters_user_id` UNIQUE btree (user_id) WHERE ((user_id IS NOT NULL) AND (is_active = true))
@@ -4607,6 +4632,8 @@
 - `created_by` uuid
 - `updated_by` uuid
 - `attempt_count` integer NOT NULL DEFAULT 1
+- `scheduled_fire_at` timestamp with time zone — Instante del cron al que corresponde la ejecución; único por tarea para que un solo backend la tome. NULL en ejecuciones manuales y de arranque
+- `heartbeat_at` timestamp with time zone — Última señal de vida del backend que ejecuta la tarea; si envejece con la ejecución en RUNNING, se considera huérfana
 
 **Constraints**
 - PK PRIMARY KEY (scheduled_job_runs_id)
@@ -4622,6 +4649,7 @@
 - `idx_scheduled_job_runs_created` btree (created_at DESC)
 - `idx_scheduled_job_runs_job_started` btree (scheduled_job_id, started_at DESC)
 - `idx_scheduled_job_runs_running` btree (scheduled_job_id) WHERE ((outcome)::text = 'RUNNING'::text)
+- `uq_scheduled_job_runs_fire` UNIQUE btree (scheduled_job_id, scheduled_fire_at) WHERE (scheduled_fire_at IS NOT NULL)
 
 **Triggers**
 - `trg_scheduled_job_runs_updated_at` BEFORE UPDATE ON app.scheduled_job_runs FOR EACH ROW EXECUTE FUNCTION set_updated_at()
@@ -4746,7 +4774,6 @@
 - `updated_at` timestamp with time zone NOT NULL DEFAULT now()
 - `created_by` uuid
 - `updated_by` uuid
-- `origin` character varying(20) NOT NULL DEFAULT 'MANUAL'::character varying — Origen del subsidio: MANUAL (lo carga una persona) o REFERRAL_REWARD (recompensa por referido creada por el sistema). El modo de subsidios de la organización solo gobierna los MANUAL (ADR 0041)
 
 **Constraints**
 - PK PRIMARY KEY (subsidies_id)
@@ -4757,7 +4784,6 @@
 - CHECK `chk_subsidies_inscription_pct` CHECK (((inscription_percentage IS NULL) OR ((inscription_percentage >= (0)::numeric) AND (inscription_percentage <= (100)::numeric))))
 - CHECK `chk_subsidies_max_exon` CHECK (((max_exonerated_beneficiaries IS NULL) OR (max_exonerated_beneficiaries >= 0)))
 - CHECK `chk_subsidies_monthly_pct` CHECK (((monthly_percentage IS NULL) OR ((monthly_percentage >= (0)::numeric) AND (monthly_percentage <= (100)::numeric))))
-- CHECK `chk_subsidies_origin` CHECK (((origin)::text = ANY ((ARRAY['MANUAL'::character varying, 'REFERRAL_REWARD'::character varying])::text[])))
 - CHECK `chk_subsidies_valid_window` CHECK (((valid_until IS NULL) OR (valid_until >= valid_from)))
 
 **Indexes**
@@ -5317,6 +5343,7 @@
 
 - `bcrypt_hash(plain text, strength integer)` → text [sql]
 - `enforce_exclusive_product_owner()` → trigger [plpgsql]
+- `fn_require_approved_promoter()` → trigger [plpgsql]
 - `grant_permission_to_system()` → trigger [plpgsql]
 - `immutable_unaccent(text)` → text [sql]
 - `set_membership_contract_number()` → trigger [plpgsql]

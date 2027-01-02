@@ -74,6 +74,18 @@ public class ScheduledJobRun extends BaseAuditEntity {
     @Column(name = "error_message", columnDefinition = "text")
     private String errorMessage;
 
+    /**
+     * Cron instant this run belongs to (V267). Unique per job, so only one
+     * backend instance can claim a given fire. {@code null} for manual and
+     * startup runs.
+     */
+    @Column(name = "scheduled_fire_at")
+    private Instant scheduledFireAt;
+
+    /** Last sign of life from the instance executing the run (V267); an old value on a {@code RUNNING} row marks an orphan. */
+    @Column(name = "heartbeat_at")
+    private Instant heartbeatAt;
+
     /** How many attempts (1 = first try succeeded/failed with no retry) it took to reach {@link #outcome}. */
     @Column(name = "attempt_count", nullable = false)
     private int attemptCount = 1;

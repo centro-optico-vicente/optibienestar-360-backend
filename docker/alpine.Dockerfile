@@ -32,7 +32,8 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 # Copy only the Spring Boot fat JAR (exclude *-plain.jar)
 COPY --from=builder /app/build/libs /tmp/libs
 RUN find /tmp/libs -name "*.jar" ! -name "*-plain.jar" -exec cp {} /app/app.jar \; \
-    && rm -rf /tmp/libs
+    && rm -rf /tmp/libs \
+    && test -s /app/app.jar
 
 # Container-aware JVM: respects cgroup memory/CPU limits. Heap is capped at 60%
 # and every non-heap pool is bounded, so heap + metaspace + code cache + direct
@@ -66,7 +67,8 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
 COPY --from=prebuilt-src . /tmp/libs/
 RUN find /tmp/libs -name "*.jar" ! -name "*-plain.jar" -exec cp {} /app/app.jar \; \
-    && rm -rf /tmp/libs
+    && rm -rf /tmp/libs \
+    && test -s /app/app.jar
 
 ENV JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=60.0 -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=96m -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp -Djava.security.egd=file:/dev/./urandom"
 

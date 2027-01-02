@@ -1,6 +1,7 @@
 package com.fenixcore.optibienestar360.modules.document.generic.controller;
 
 import com.fenixcore.optibienestar360.core.audit.ReportAuditService;
+import com.fenixcore.optibienestar360.modules.document.generic.service.ExportableTables;
 import com.fenixcore.optibienestar360.modules.document.generic.service.GenericRecordReportService;
 import com.fenixcore.optibienestar360.modules.document.generic.service.GenericRecordResolverService;
 import com.fenixcore.optibienestar360.modules.document.jasper.JasperFormat;
@@ -175,9 +176,9 @@ public class GenericDocumentController {
             @RequestParam(required = false) String subtitle,
             @AuthenticationPrincipal CustomUserDetails actor
     ) {
-        checkReportAuthorityForEntity(entityOrTable);
+        String table = ExportableTables.requireExportable(entityOrTable);
         String generatedBy = resolveGeneratedBy(actor);
-        Object record = recordResolverService.findRecordByTableAndId(entityOrTable, identifier);
+        Object record = recordResolverService.findRecordByTableAndId(table, identifier);
         JasperFormat selectedFormat = "XLSX".equalsIgnoreCase(format) ? JasperFormat.XLSX : JasperFormat.PDF;
 
         String documentTitle = (title != null && !title.isBlank()) ? title : "Ficha de " + formatEntitySingularTitle(entityOrTable);
@@ -193,7 +194,7 @@ public class GenericDocumentController {
         );
 
         UUID entityUuid = UUID_PATTERN.matcher(identifier).matches() ? UUID.fromString(identifier) : null;
-        reportAuditService.recordGeneration("RECORD", toAuditEntityKey(entityOrTable), entityUuid,
+        reportAuditService.recordGeneration("RECORD", toAuditEntityKey(table), entityUuid,
                 businessIdentifier, selectedFormat.name(), null, rendered.content(), rendered.fileName(), rendered.contentType());
 
         return ResponseEntity.ok()
@@ -215,11 +216,11 @@ public class GenericDocumentController {
             @RequestParam(defaultValue = "false") boolean includeInactive,
             @AuthenticationPrincipal CustomUserDetails actor
     ) {
-        checkReportAuthorityForEntity(targetTable);
+        String table = ExportableTables.requireExportable(targetTable);
         java.util.UUID actorUuid = actor != null ? actor.getUuid() : null;
         String generatedBy = resolveGeneratedBy(actor);
 
-        java.util.List<?> records = recordResolverService.findRecordsByTable(targetTable, limit, actorUuid, q, includeInactive);
+        java.util.List<?> records = recordResolverService.findRecordsByTable(table, limit, actorUuid, q, includeInactive);
         if (records == null || records.isEmpty()) {
             throw new NoSuchElementException("report.error.no_data");
         }
@@ -235,7 +236,7 @@ public class GenericDocumentController {
                 selectedFormat
         );
 
-        reportAuditService.recordGeneration("TABLE", toAuditEntityKey(targetTable), null,
+        reportAuditService.recordGeneration("TABLE", toAuditEntityKey(table), null,
                 null, selectedFormat.name(), Map.of("limit", limit, "q", q == null ? "" : q, "includeInactive", includeInactive),
                 rendered.content(), rendered.fileName(), rendered.contentType());
 
@@ -571,33 +572,6 @@ public class GenericDocumentController {
             throw new org.springframework.security.access.AccessDeniedException(
                     "Acceso denegado: se requiere alguno de los permisos " + allowedPermissions + " o REPORT_REPORT_GENERATE");
         }
-    }
-
-    private void checkReportAuthorityForEntity(String entityOrTable) {
-        if (!isCampaignEntity(entityOrTable)) {
-            return;
-        }
-
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        boolean hasCampaignPermission = auth != null
-                && auth.isAuthenticated()
-                && auth.getAuthorities().stream()
-                .anyMatch(a -> "CAMPAIGN_REPORT_GENERATE".equals(a.getAuthority()));
-        if (!hasCampaignPermission) {
-            throw new org.springframework.security.access.AccessDeniedException(
-                    "Acceso denegado: se requiere CAMPAIGN_REPORT_GENERATE para reportes de campañas");
-        }
-    }
-
-    private boolean isCampaignEntity(String entityOrTable) {
-        if (entityOrTable == null) {
-            return false;
-        }
-        String normalized = entityOrTable.trim().toLowerCase().replace("-", "_");
-        return normalized.equals("campaign")
-                || normalized.equals("campaigns")
-                || normalized.equals("campaigns_table");
     }
 
     private void validateDateRange(String startDate, String endDate) {

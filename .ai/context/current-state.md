@@ -26,7 +26,7 @@
 | Correo | ✅ `EmailService` + plantillas Thymeleaf bilingües en `resources/templates/` |
 | API docs | ✅ springdoc: `/swagger-ui.html` (redirects de variantes `/swagger-ui*` → `/swagger-ui/index.html`), `/v3/api-docs`; expuestos según `SPRINGDOC_ENABLED` (default `true` en dev, `false` en prod; staging lo activa) |
 | Tests | ✅ ~117 clases `*Test` (unitarias, JUnit 5 + Mockito) + ~37 `*IT` (integración contra PostgreSQL). **No correr en local** — CI los corre |
-| CI/CD | ✅ `.github/workflows/ci.yaml` (`./gradlew build` con servicio `postgres:15-alpine`) + `publish.yaml` (imagen Docker; requiere `target: runtime` + `no-cache`) |
+| CI/CD | ✅ `.github/workflows/ci.yaml` (`./gradlew build` con servicio `postgres:15-alpine`) + `publish.yaml` (imagen Docker con el JAR probado en el mismo job; requiere `target: from-prebuilt` + `build-contexts` + `no-cache` y verifica el SHA-256 antes del push) |
 | Docker | ✅ `docker/alpine.Dockerfile` + `docker/debian.Dockerfile` |
 | Arranque local | ✅ `start.sh` (perfil dev) — ver [playbook `local-build`](../playbooks/local-build.md) y `GUIA-DESARROLLO-LOCAL.md` |
 

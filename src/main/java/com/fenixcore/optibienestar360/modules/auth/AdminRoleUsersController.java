@@ -3,11 +3,13 @@ package com.fenixcore.optibienestar360.modules.auth;
 import com.fenixcore.optibienestar360.modules.auth.dto.AssignRoleUserRequest;
 import com.fenixcore.optibienestar360.modules.auth.dto.RoleUserDto;
 import com.fenixcore.optibienestar360.modules.auth.service.RoleService;
+import com.fenixcore.optibienestar360.security.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,8 +52,9 @@ public class AdminRoleUsersController {
     @PostMapping
     @PreAuthorize("hasAuthority('ROLE_USER_CREATE')")
     public ResponseEntity<Void> assign(@PathVariable UUID roleUuid,
-                                       @Valid @RequestBody AssignRoleUserRequest request) {
-        roleService.assignUser(roleUuid, request.userUuid());
+                                       @Valid @RequestBody AssignRoleUserRequest request,
+                                       @AuthenticationPrincipal CustomUserDetails actor) {
+        roleService.assignUser(roleUuid, request.userUuid(), actor.getUuid());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{userUuid}")
                 .buildAndExpand(request.userUuid())
@@ -62,8 +65,9 @@ public class AdminRoleUsersController {
     @DeleteMapping("/{userUuid}")
     @PreAuthorize("hasAuthority('ROLE_USER_DELETE')")
     public ResponseEntity<Void> remove(@PathVariable UUID roleUuid,
-                                       @PathVariable UUID userUuid) {
-        roleService.removeUser(roleUuid, userUuid);
+                                       @PathVariable UUID userUuid,
+                                       @AuthenticationPrincipal CustomUserDetails actor) {
+        roleService.removeUser(roleUuid, userUuid, actor.getUuid());
         return ResponseEntity.noContent().build();
     }
 }
