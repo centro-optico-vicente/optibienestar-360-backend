@@ -1884,6 +1884,7 @@ COPY app.flyway_schema_history (installed_rank, version, description, type, scri
 256	266	advisor self registration	SQL	V266__advisor_self_registration.sql	1671994361	snapshot	2026-01-01 00:00:00	0	t
 257	267	scheduled job run claims	SQL	V267__scheduled_job_run_claims.sql	-843082366	snapshot	2026-01-01 00:00:00	0	t
 258	268	organization subsidy mode	SQL	V268__organization_subsidy_mode.sql	-170280547	snapshot	2026-01-01 00:00:00	0	t
+259	269	subsidy exceed discount cap permission	SQL	V269__subsidy_exceed_discount_cap_permission.sql	-796735804	snapshot	2026-01-01 00:00:00	0	t
 \.
 
 ALTER TABLE app.flyway_schema_history ENABLE TRIGGER ALL;
@@ -2585,6 +2586,7 @@ COPY app.permissions (permissions_id, uuid, name, domain_id, description, is_act
 457	936216f9-442c-39d1-8225-4b5c8bce8e42	ADVISOR_REGISTRATION_APPROVE	40	Verificar (aprobar) a un asesor auto-registrado	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 458	74fd81a2-cee0-941b-7413-eb67e2774d8c	ADVISOR_REGISTRATION_VIEW_ALL	40	Ver las solicitudes de asesores	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 459	383fec42-2519-e092-07d9-e071957e0578	ADVISOR_REGISTRATION_VIEW_OWN	40	Ver el estado de la solicitud de asesor propia	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+460	572e97ed-acd3-cf81-f344-4160e43fd741	SUBSIDY_EXCEED_DISCOUNT_CAP	14	Otorgar subsidios por encima del tope de descuento del asesor (hasta 100 %), con confirmación	t	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 \.
 
 ALTER TABLE app.permissions ENABLE TRIGGER ALL;
@@ -3875,6 +3877,8 @@ COPY app.role_permissions (role_permissions_id, role_id, permission_id, created_
 1567	3	457	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 1568	3	458	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 1569	10	459	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1570	1	460	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
+1572	2	460	2026-01-01 00:00:00+00	2026-01-01 00:00:00+00	\N	\N
 \.
 
 ALTER TABLE app.role_permissions ENABLE TRIGGER ALL;
@@ -4495,7 +4499,7 @@ SELECT pg_catalog.setval('app.permission_domains_permission_domains_id_seq', 40,
 -- Name: permissions_permissions_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -
 --
 
-SELECT pg_catalog.setval('app.permissions_permissions_id_seq', 459, true);
+SELECT pg_catalog.setval('app.permissions_permissions_id_seq', 460, true);
 
 --
 -- Name: person_credit_entries_person_credit_entries_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -
@@ -4621,7 +4625,7 @@ SELECT pg_catalog.setval('app.report_share_report_share_id_seq', 1, false);
 -- Name: role_permissions_role_permissions_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -
 --
 
-SELECT pg_catalog.setval('app.role_permissions_role_permissions_id_seq', 1569, true);
+SELECT pg_catalog.setval('app.role_permissions_role_permissions_id_seq', 1572, true);
 
 --
 -- Name: roles_roles_id_seq; Type: SEQUENCE SET; Schema: app; Owner: -
